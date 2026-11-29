@@ -14,6 +14,12 @@
  * - Score calculation
  * - Individual response storage
  * - Topic performance
+ *
+ * The frontend handles:
+ * - Question presentation
+ * - Answer collection
+ * - Option display order
+ * - Submission and result display
  * ============================================================
  */
 
@@ -32,6 +38,9 @@ const Assessments = (() => {
   let submitting = false;
   let assessmentCompleted = false;
   let assessmentLoading = false;
+
+  // Prevents an older request from overwriting a newer assessment.
+  let startRequestId = 0;
 
   const EXPECTED_COUNTS = {
     pre: 6,
@@ -80,7 +89,7 @@ const Assessments = (() => {
 
   const INSTRUCTIONS = {
     pre:
-      'Answer all six questions based on your current knowledge. No correctness feedback is displayed during this assessment.',
+      'Answer all six questions based on your current knowledge. Your answers will be assessed without revealing the correct answers during the test.',
 
     post:
       'Answer all six questions based on the knowledge covered during your training.',
@@ -100,7 +109,11 @@ const Assessments = (() => {
   function element(name) {
     if (!currentType) return null;
 
-    const id = ELEMENTS[currentType][name];
+    const configuration = ELEMENTS[currentType];
+
+    if (!configuration) return null;
+
+    const id = configuration[name];
 
     return id ? $(id) : null;
   }
@@ -111,6 +124,44 @@ const Assessments = (() => {
     if (target) {
       target.textContent = value;
     }
+  }
+
+  function getApplication() {
+    return window.App || null;
+  }
+
+  function isValidAssessmentType(type) {
+    return Object.prototype.hasOwnProperty.call(
+      EXPECTED_COUNTS,
+      type
+    );
+  }
+
+  // ==========================================================
+  // OPTION RANDOMISATION
+  // ==========================================================
+
+  function shuffleOptions(options) {
+    const shuffled = [...options];
+
+    // Fisher-Yates shuffle.
+    for (let i = shuffled.length - 1; i > 0; i--) {
+
+      const randomIndex = Math.floor(
+        Math.random() * (i + 1)
+      );
+
+      [
+        shuffled[i],
+        shuffled[randomIndex]
+      ] = [
+        shuffled[randomIndex],
+        shuffled[i]
+      ];
+
+    }
+
+    return shuffled;
   }
 
   // ==========================================================
@@ -153,9 +204,13 @@ const Assessments = (() => {
     button.disabled = value;
 
     if (value) {
+
       button.textContent = 'SUBMITTING...';
-    } else if (!assessmentCompleted) {
+
+    } else if (!assessmentCompleted && !assessmentLoading) {
+
       button.textContent = 'SUBMIT ANSWERS';
+
     }
   }
 
@@ -165,7 +220,7 @@ const Assessments = (() => {
     const submitButton = element('submit');
 
     if (submitButton) {
-      submitButton.disabled = value;
+      submitButton.disabled = value || submitting;
     }
   }
 
@@ -174,6 +229,7 @@ const Assessments = (() => {
   // ==========================================================
 
   function validateQuestion(question) {
+
     if (
       !question ||
       typeof question.questionId !== 'string' ||
@@ -189,6 +245,7 @@ const Assessments = (() => {
     const optionIds = new Set();
 
     for (const option of question.options) {
+
       if (
         !option ||
         typeof option.id !== 'string' ||
@@ -208,6 +265,7 @@ const Assessments = (() => {
       }
 
       optionIds.add(option.id);
+
     }
 
     return true;
@@ -218,6 +276,7 @@ const Assessments = (() => {
   // ==========================================================
 
   function renderQuestions(questions) {
+
     const container = element('questions');
 
     if (!container) {
@@ -235,6 +294,8 @@ const Assessments = (() => {
       card.className = 'question-card';
 
       const heading = document.createElement('h3');
+
+      heading.className = 'question-number';
 
       heading.textContent =
         `QUESTION ${index + 1} OF ${questions.length}`;
@@ -256,7 +317,11 @@ const Assessments = (() => {
 
       optionsContainer.className = 'options-list';
 
-      question.options.forEach(option => {
+      // Randomise the presentation order.
+      // The original option IDs are preserved for server validation.
+      const shuffledOptions = shuffleOptions(question.options);
+
+      shuffledOptions.forEach(option => {
 
         const label = document.createElement('label');
 
@@ -271,8 +336,9 @@ const Assessments = (() => {
 
         const optionText = document.createElement('span');
 
-        optionText.textContent =
-          `${option.id}. ${option.text}`;
+        // Do not display A/B/C/D labels.
+        // This avoids suggesting that option IDs determine correctness.
+        optionText.textContent = option.text;
 
         label.append(radio, optionText);
 
@@ -297,6 +363,7 @@ const Assessments = (() => {
   // ==========================================================
 
   function collectAnswers() {
+
     const answers = [];
 
     for (const question of currentQuestions) {
@@ -328,6 +395,12 @@ const Assessments = (() => {
 
     }
 
+    if (answers.length !== EXPECTED_COUNTS[currentType]) {
+      throw new Error(
+        'The number of submitted answers is incorrect.'
+      );
+    }
+
     return answers;
   }
 
@@ -336,6 +409,7 @@ const Assessments = (() => {
   // ==========================================================
 
   function validateResult(result) {
+
     if (
       !result ||
       !Number.isInteger(result.score) ||
@@ -362,14 +436,16 @@ const Assessments = (() => {
 
   function displayResult(result) {
 
-    const percentage = result.percentage;
+    const percentage = Number(
+      result.percentage.toFixed(1)
+    );
 
     let message =
       `Assessment completed: ${result.score}/${result.total} correct (${percentage}%).`;
 
     if (currentType === 'final') {
 
-      message += result.passed
+      message += result.passed === true
         ? ' You passed the final assessment.'
         : ' You did not reach the 50% passing mark.';
 
@@ -377,7 +453,7 @@ const Assessments = (() => {
 
     showFeedback(
       message,
-      currentType === 'final' && !result.passed
+      currentType === 'final' && result.passed !== true
         ? 'warning'
         : 'success'
     );
@@ -408,10 +484,11 @@ const Assessments = (() => {
     const submitButton = element('submit');
 
     if (submitButton) {
+
       submitButton.classList.add('hidden');
       submitButton.disabled = true;
-    }
 
+    }
   }
 
   // ==========================================================
@@ -420,8 +497,12 @@ const Assessments = (() => {
 
   async function start(type) {
 
-    if (!Object.hasOwn(EXPECTED_COUNTS, type)) {
+    if (!isValidAssessmentType(type)) {
       throw new Error('Invalid assessment type.');
+    }
+
+    if (assessmentLoading || submitting) {
+      return;
     }
 
     currentType = type;
@@ -431,7 +512,10 @@ const Assessments = (() => {
 
     submitting = false;
     assessmentCompleted = false;
-    assessmentLoading = true;
+
+    setLoading(true);
+
+    const requestId = ++startRequestId;
 
     clearFeedback();
 
@@ -447,9 +531,11 @@ const Assessments = (() => {
     const submitButton = element('submit');
 
     if (submitButton) {
+
       submitButton.disabled = true;
       submitButton.textContent = 'LOADING ASSESSMENT...';
       submitButton.classList.remove('hidden');
+
     }
 
     const nextButton = element('next');
@@ -466,6 +552,11 @@ const Assessments = (() => {
       );
 
       const response = await API.startAssessment(type);
+
+      // Ignore an outdated request.
+      if (requestId !== startRequestId) {
+        return;
+      }
 
       if (
         !response ||
@@ -496,21 +587,33 @@ const Assessments = (() => {
 
     } catch (error) {
 
-      showFeedback(error.message, 'error');
+      if (requestId === startRequestId) {
+
+        showFeedback(
+          error.message || 'Unable to load the assessment.',
+          'error'
+        );
+
+      }
 
       throw error;
 
     } finally {
 
-      assessmentLoading = false;
+      if (requestId === startRequestId) {
 
-      if (submitButton && !assessmentCompleted) {
-        submitButton.disabled = false;
-        submitButton.textContent = 'SUBMIT ANSWERS';
+        setLoading(false);
+
+        if (submitButton && !assessmentCompleted) {
+
+          submitButton.disabled = false;
+          submitButton.textContent = 'SUBMIT ANSWERS';
+
+        }
+
       }
 
     }
-
   }
 
   // ==========================================================
@@ -557,13 +660,20 @@ const Assessments = (() => {
 
       validateResult(result);
 
-      if (!App || !App.state || !App.state.assessmentResults) {
+      const app = getApplication();
+
+      if (
+        !app ||
+        !app.state ||
+        !app.state.assessmentResults
+      ) {
         throw new Error(
           'The application could not store the assessment result.'
         );
       }
 
-      App.state.assessmentResults[currentType] = result;
+      // Store only the result returned by the backend.
+      app.state.assessmentResults[currentType] = result;
 
       assessmentCompleted = true;
 
@@ -577,14 +687,16 @@ const Assessments = (() => {
 
     } catch (error) {
 
-      showFeedback(error.message, 'error');
+      showFeedback(
+        error.message || 'Unable to submit the assessment.',
+        'error'
+      );
 
     } finally {
 
       setSubmitting(false);
 
     }
-
   }
 
   // ==========================================================
@@ -597,32 +709,56 @@ const Assessments = (() => {
       return;
     }
 
-    if (currentType === 'pre') {
+    const app = getApplication();
 
-      await App.continueToTraining();
-
-      return;
-
-    }
-
-    if (currentType === 'post') {
-
-      await App.continueToFinalQuiz();
+    if (!app) {
+      showFeedback(
+        'The application controller is unavailable.',
+        'error'
+      );
 
       return;
-
     }
 
-    if (currentType === 'final') {
+    try {
 
-      const result = App.state.assessmentResults.final;
+      if (currentType === 'pre') {
 
-      if (result) {
-        await App.showResults(result);
+        await app.continueToTraining();
+
+        return;
+
       }
 
-    }
+      if (currentType === 'post') {
 
+        await app.continueToFinalQuiz();
+
+        return;
+
+      }
+
+      if (currentType === 'final') {
+
+        const result = app.state &&
+          app.state.assessmentResults
+          ? app.state.assessmentResults.final
+          : null;
+
+        if (result) {
+          await app.showResults(result);
+        }
+
+      }
+
+    } catch (error) {
+
+      showFeedback(
+        error.message || 'Unable to continue to the next stage.',
+        'error'
+      );
+
+    }
   }
 
   // ==========================================================
@@ -667,7 +803,6 @@ const Assessments = (() => {
       }
 
     });
-
   }
 
   // ==========================================================
