@@ -446,7 +446,7 @@ async function requireAllTrainingCompleted(sessionId, client = pool) {
 async function requireAllMissionsCompleted(sessionId, client = pool) {
   const result = await client.query(
     `SELECT COUNT(DISTINCT mission_id)::int AS completed_count FROM hf_mission_attempts
-     WHERE session_id = $1 AND mission_id = ANY($2::varchar[])`,
+     WHERE session_id = $1 AND mission_id = ANY($2::varchar[]) AND is_completed = TRUE`,
     [sessionId, missionOrder]
   );
   if (result.rows[0].completed_count !== missionOrder.length) {
@@ -580,6 +580,36 @@ async function initDB() {
       score INTEGER NOT NULL DEFAULT 0,
       completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    -- Record every mission submission for learning analytics. Older rows
+    -- represent successful completions because failed attempts were not stored.
+    ALTER TABLE hf_mission_attempts
+      ADD COLUMN IF NOT EXISTS attempt_number INTEGER;
+    ALTER TABLE hf_mission_attempts
+      ADD COLUMN IF NOT EXISTS total INTEGER;
+    ALTER TABLE hf_mission_attempts
+      ADD COLUMN IF NOT EXISTS percentage NUMERIC(5,2);
+    ALTER TABLE hf_mission_attempts
+      ADD COLUMN IF NOT EXISTS is_completed BOOLEAN NOT NULL DEFAULT FALSE;
+
+    WITH numbered AS (
+      SELECT mission_attempt_id,
+             ROW_NUMBER() OVER (
+               PARTITION BY session_id, mission_id
+               ORDER BY completed_at, mission_attempt_id
+             )::INTEGER AS attempt_number
+      FROM hf_mission_attempts
+      WHERE attempt_number IS NULL
+    )
+    UPDATE hf_mission_attempts AS attempts
+    SET attempt_number = numbered.attempt_number,
+        is_completed = TRUE
+    FROM numbered
+    WHERE attempts.mission_attempt_id = numbered.mission_attempt_id;
+
+    UPDATE hf_mission_attempts
+    SET attempt_number = 1
+    WHERE attempt_number IS NULL;
   `);
 
   for (const question of questionBank) {
@@ -1222,7 +1252,7 @@ app.get('/api/v2/missions', requireSession, async (req, res, next) => {
     await requireAllTrainingCompleted(req.session.session_id);
 
     const completedResult = await pool.query(
-      `SELECT DISTINCT mission_id FROM hf_mission_attempts WHERE session_id=$1`,
+      `SELECT DISTINCT mission_id FROM hf_mission_attempts WHERE session_id=$1 AND is_completed=TRUE`,
       [req.session.session_id]
     );
     const completed = new Set(completedResult.rows.map(row => row.mission_id));
@@ -1420,24 +1450,25 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
       );
 
       const existing = await client.query(
-        `SELECT mission_attempt_id FROM hf_mission_attempts
-         WHERE session_id=$1 AND mission_id=$2 LIMIT 1`,
+        `SELECT COUNT(*)::INTEGER AS attempt_count,
+                BOOL_OR(is_completed) AS already_completed
+         FROM hf_mission_attempts
+         WHERE session_id=$1 AND mission_id=$2`,
         [req.session.session_id, missionId]
       );
 
-      if (existing.rowCount) {
+      if (existing.rows[0].already_completed === true) {
         throw createHttpError(409, 'This mission has already been completed in this session.');
       }
 
-      // Failed attempts return detailed feedback but are not recorded as
-      // completed missions and cannot award mission completion XP.
-      if (!completed) return null;
-
+      const attemptNumber = Number(existing.rows[0].attempt_count) + 1;
       const inserted = await client.query(
-        `INSERT INTO hf_mission_attempts (session_id,mission_id,decisions,score)
-         VALUES ($1,$2,$3::jsonb,$4)
-         RETURNING mission_attempt_id,completed_at`,
-        [req.session.session_id, missionId, JSON.stringify(storedDecisions), score]
+        `INSERT INTO hf_mission_attempts
+          (session_id,mission_id,decisions,score,attempt_number,total,percentage,is_completed)
+         VALUES ($1,$2,$3::jsonb,$4,$5,$6,$7,$8)
+         RETURNING mission_attempt_id,completed_at,attempt_number`,
+        [req.session.session_id, missionId, JSON.stringify(storedDecisions),
+         score, attemptNumber, total, percentage, completed]
       );
 
       return inserted.rows[0];
@@ -1445,18 +1476,15 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
 
     res.status(200).json({
       missionId,
-      missionAttemptId:saved ? saved.mission_attempt_id : null,
-      score,
-      total,
-      maxScore:total,
-      percentage,
+      missionAttemptId:saved.mission_attempt_id,
+      attemptNumber:saved.attempt_number,
       completed,
       feedback,
-      completedAt:saved ? saved.completed_at : null,
+      completedAt:completed ? saved.completed_at : null,
       retryRequired:!completed,
       message:completed
         ? 'Mission completed successfully.'
-        : 'Mission not yet complete. Review the mistakes and consequences, then try again.'
+        : 'Review the feedback, then try the activity again. Your attempt has been recorded for research analysis.'
     });
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ error:error.message });
