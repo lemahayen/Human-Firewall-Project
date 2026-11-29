@@ -30,8 +30,31 @@ jobs:
       - name: Install exact locked dependencies
         run: npm ci --ignore-scripts
 
-      - name: Audit all production dependencies
-        run: npm audit --omit=dev --audit-level=low
+      - name: Audit production dependencies and print advisory details
+        shell: bash
+        run: |
+          set +e
+          npm audit --omit=dev --json > npm-audit.json
+          audit_status=$?
+          set -e
+          node <<'NODE'
+          const report = require('./npm-audit.json');
+          console.log('Production dependency audit:', JSON.stringify(report.metadata?.vulnerabilities || {}, null, 2));
+          for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
+            console.log(JSON.stringify({
+              package: name,
+              severity: item.severity,
+              range: item.range,
+              fixAvailable: item.fixAvailable,
+              advisories: (item.via || []).filter(v => typeof v === 'object').map(v => ({
+                title: v.title,
+                url: v.url,
+                range: v.range
+              }))
+            }));
+          }
+          NODE
+          exit "$audit_status"
 
       - name: Check backend syntax
         run: node --check server.js
