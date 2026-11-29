@@ -157,7 +157,41 @@ const Results = (() => {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindEvents);
   else bindEvents();
 
-  return { initialise, bindEvents };
+
+  function renderPreview() {
+    const sample = [
+      { assessment_type:'pre', status:'completed', score:2, question_count:6 },
+      { assessment_type:'post', status:'completed', score:5, question_count:6 },
+      {
+        assessment_type:'final', status:'completed', score:8, question_count:10,
+        rank_title:'Cyber Guardian',
+        topic_breakdown:{
+          password_security:{correct:3,total:3},
+          phishing:{correct:3,total:4},
+          secure_data_handling:{correct:2,total:3}
+        }
+      }
+    ];
+    render(sample);
+    const surveyButton = $('feedback-survey-button');
+    if (surveyButton) {
+      surveyButton.setAttribute('aria-disabled','true');
+      surveyButton.dataset.previewDisabled = 'true';
+      surveyButton.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        showMessage('The feedback survey is disabled in preview mode. No participant session or record has been changed.');
+      }, { once:true, capture:true });
+    }
+    const message = $('results-message');
+    if (message) {
+      message.textContent = 'PREVIEW MODE: These are sample results for layout testing only. No participant data has been accessed or changed.';
+      message.className = 'feedback warning';
+      message.classList.remove('hidden');
+    }
+  }
+
+  return { initialise, bindEvents, renderPreview };
 })();
 
 window.Results = Results;
