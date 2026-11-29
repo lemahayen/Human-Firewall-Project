@@ -975,3 +975,178 @@ a:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* =========================================================
+   INTERACTIVE MISSION GAMES
+   ========================================================= */
+
+.mission-game { display: grid; gap: 18px; }
+.mission-description, .game-instruction, .sequence-hint,
+.classification-progress, .mission-progress {
+  color: var(--text-muted);
+  line-height: 1.65;
+}
+.game-instruction {
+  padding: 12px 15px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--blue-light);
+  border-radius: 8px;
+  background: rgba(55, 112, 166, .12);
+  color: var(--blue-light);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: .04em;
+}
+.sequence-list {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  counter-reset: none;
+}
+.sequence-card {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(20, 43, 70, .72);
+}
+.sequence-number {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: rgba(75, 155, 232, .16);
+  color: var(--blue-light);
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+.sequence-details p { margin: 6px 0 0; color: var(--text-muted); line-height: 1.5; }
+.sequence-controls { display: flex; gap: 6px; }
+.sequence-move { min-width: 42px; padding: 8px 12px; font-size: 18px; }
+.mission-submit-area { display: grid; gap: 12px; margin-top: 12px; }
+.email-investigation-target,
+.email-message-target,
+.investigation-target,
+.classification-item,
+.classification-zone {
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.email-investigation-target.selected,
+.email-message-target.selected,
+.investigation-target.selected {
+  border-color: var(--blue-light) !important;
+  background: rgba(57, 135, 207, .22) !important;
+  box-shadow: 0 0 0 2px rgba(91, 171, 240, .18);
+}
+.email-investigation-target,
+.email-message-target {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: rgba(12, 29, 48, .82);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.email-message-target { margin: 8px 0; line-height: 1.55; }
+.email-field { min-width: 0; display: grid; gap: 5px; margin: 8px 0; }
+.email-field-label { color: var(--blue-light); font: 11px var(--font-mono); }
+.email-static-field { padding: 9px 12px; color: var(--text); overflow-wrap: anywhere; }
+.email-subject { font-weight: 700; border-top: 1px solid var(--border); }
+.phishing-email-card {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(9, 22, 37, .9);
+}
+.email-window-bar {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--blue-light);
+  font: 11px var(--font-mono);
+}
+.email-body { display: grid; gap: 7px; }
+.investigation-checklist { display: grid; gap: 10px; }
+.investigation-target-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.investigation-target {
+  padding: 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(20, 43, 70, .7);
+  color: var(--text);
+}
+.finding-count { color: var(--blue-light); font: 12px var(--font-mono); }
+.classification-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.classification-items, .classification-zones {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(13, 31, 51, .72);
+}
+.classification-item-list, .classification-zone-grid { display: grid; gap: 9px; }
+.classification-item, .classification-zone {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(20, 43, 70, .75);
+  color: var(--text);
+}
+.classification-item span, .classification-zone span {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.classification-item small, .classification-zone small {
+  color: var(--blue-light);
+  font: 10px var(--font-mono);
+}
+.classification-item.selected {
+  border-color: var(--blue-light);
+  background: rgba(57, 135, 207, .2);
+  box-shadow: 0 0 0 2px rgba(91, 171, 240, .18);
+}
+.classification-zone:disabled { opacity: .48; cursor: not-allowed; }
+.classification-zone:not(:disabled):hover,
+.classification-item:hover,
+.investigation-target:hover,
+.email-investigation-target:hover,
+.email-message-target:hover { border-color: var(--blue-light); }
+.mission-feedback-card {
+  margin: 10px 0;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(20, 43, 70, .55);
+}
+.mission-feedback-card.correct { border-left: 4px solid #43b98b; }
+.mission-feedback-card.review { border-left: 4px solid #d6a45a; }
+.mission-feedback-card p { margin: 6px 0 0; color: var(--text-muted); line-height: 1.55; }
+@media (max-width: 650px) {
+  .classification-board { grid-template-columns: 1fr; }
+  .sequence-card { grid-template-columns: 34px minmax(0, 1fr); }
+  .sequence-controls { grid-column: 2; }
+  .investigation-target-grid { grid-template-columns: 1fr; }
+}
