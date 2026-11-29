@@ -393,25 +393,50 @@
       <!-- RESULTS -->
 
       <section id="screen-results" class="screen">
-        <div class="panel text-center">
+        <div class="panel">
           <div class="eyebrow">MISSION COMPLETE // RESULTS REPORT</div>
-          <h2>Your final assessment score</h2>
-          <p>Thank you for completing the Human Firewall cybersecurity awareness programme.</p>
+          <h2>Cyber defence results</h2>
+          <p>You have completed the Human Firewall cybersecurity awareness programme. Review your assessment results, learning progress and final rank below.</p>
+
+          <div class="stats-grid">
+            <div class="stat-box"><div class="muted">PRE-TRAINING</div><strong id="result-pre-score">--</strong></div>
+            <div class="stat-box"><div class="muted">POST-TRAINING</div><strong id="result-post-score">--</strong></div>
+            <div class="stat-box"><div class="muted">FINAL ASSESSMENT</div><strong id="result-final-score">--</strong></div>
+          </div>
 
           <div class="card">
-            <div class="eyebrow">FINAL SCORE</div>
-            <h2 class="rank-title" id="result-final-score">--</h2>
+            <h3>Knowledge improvement</h3>
+            <p id="result-improvement">Your improvement will appear here.</p>
+          </div>
+
+          <div class="card">
+            <div class="eyebrow">FINAL CYBERSECURITY RANK</div>
+            <h2 class="rank-title" id="result-rank">Calculating rank...</h2>
+            <p id="result-description" class="muted">Your rank is based on your final assessment result.</p>
+          </div>
+
+          <div class="card">
+            <div class="eyebrow">KNOWLEDGE BY TOPIC</div>
+            <h3>Topic performance</h3>
+            <div id="result-topic-breakdown">Topic results will appear here.</div>
+          </div>
+
+          <div class="card">
+            <div class="eyebrow">CYBER DEFENCE RANKINGS</div>
+            <h3>View the leaderboard</h3>
+            <p>Your individual results are shown above. Visit the separate leaderboard page to view participant rankings and scores.</p>
+            <a class="btn secondary" href="/leaderboard.html">VIEW LEADERBOARD &gt;</a>
           </div>
 
           <div class="card" id="participant-feedback-survey">
             <div class="eyebrow">HELP US EVALUATE CYT-AL3</div>
             <h3>Share your experience</h3>
-            <p>Please complete the participant feedback questionnaire to help evaluate the platform's usability, training content and learning experience.</p>
-            <p class="muted">The survey opens in a new tab. Google sign-in is required, with one response allowed per Google account.</p>
+            <p>Thank you for completing the programme. Please complete the participant feedback questionnaire to help evaluate the platform's usability, training content and learning experience.</p>
+            <p class="muted">The survey opens after your application session is closed. Google sign-in is required, with one response allowed per Google account.</p>
             <a class="btn primary" id="feedback-survey-button" href="https://docs.google.com/forms/d/e/1FAIpQLSeydrRwKihWAdeceO2iaAsj1846u-rHToEyqPY97LdWGM6AGg/viewform" target="_blank" rel="noopener noreferrer">COMPLETE FEEDBACK SURVEY &gt;</a>
           </div>
 
-          <p id="results-message" class="feedback hidden" role="status"></p>
+          <p id="results-message" class="feedback hidden" role="status" aria-live="polite"></p>
         </div>
       </section>
 
