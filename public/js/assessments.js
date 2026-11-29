@@ -9,7 +9,8 @@
  * Final assessment: 10 questions
  *
  * The backend handles:
- * - Question selection
+ * - Question selection and ordering
+ * - Answer-option ordering
  * - Correct answers
  * - Score calculation
  * - Individual response storage
@@ -18,8 +19,11 @@
  * The frontend handles:
  * - Question presentation
  * - Answer collection
- * - Option display order
  * - Submission and result display
+ *
+ * IMPORTANT:
+ * Question and answer ordering is controlled exclusively
+ * by the backend and must remain unchanged in the frontend.
  * ============================================================
  */
 
@@ -135,33 +139,6 @@ const Assessments = (() => {
       EXPECTED_COUNTS,
       type
     );
-  }
-
-  // ==========================================================
-  // OPTION RANDOMISATION
-  // ==========================================================
-
-  function shuffleOptions(options) {
-    const shuffled = [...options];
-
-    // Fisher-Yates shuffle.
-    for (let i = shuffled.length - 1; i > 0; i--) {
-
-      const randomIndex = Math.floor(
-        Math.random() * (i + 1)
-      );
-
-      [
-        shuffled[i],
-        shuffled[randomIndex]
-      ] = [
-        shuffled[randomIndex],
-        shuffled[i]
-      ];
-
-    }
-
-    return shuffled;
   }
 
   // ==========================================================
@@ -287,6 +264,11 @@ const Assessments = (() => {
 
     container.replaceChildren();
 
+    // IMPORTANT:
+    // Do not shuffle questions or answer options here.
+    // The backend supplies the saved participant-specific order.
+    // Changing that order would break persistence after refresh.
+
     questions.forEach((question, index) => {
 
       const card = document.createElement('section');
@@ -317,11 +299,10 @@ const Assessments = (() => {
 
       optionsContainer.className = 'options-list';
 
-      // Randomise the presentation order.
-      // The original option IDs are preserved for server validation.
-      const shuffledOptions = shuffleOptions(question.options);
+      // Display options in exactly the order received from the server.
+      // Preserve their original IDs for server-side validation.
 
-      shuffledOptions.forEach(option => {
+      question.options.forEach(option => {
 
         const label = document.createElement('label');
 
@@ -337,7 +318,6 @@ const Assessments = (() => {
         const optionText = document.createElement('span');
 
         // Do not display A/B/C/D labels.
-        // This avoids suggesting that option IDs determine correctness.
         optionText.textContent = option.text;
 
         label.append(radio, optionText);
@@ -577,6 +557,9 @@ const Assessments = (() => {
       }
 
       response.questions.forEach(validateQuestion);
+
+      // Preserve the exact question and option order returned by
+      // the backend. Never shuffle either collection in this file.
 
       currentAttemptId = response.attemptId;
       currentQuestions = response.questions;
