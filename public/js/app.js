@@ -1391,5 +1391,21 @@ window.App = App;
 // ============================================================
 
 document.addEventListener('DOMContentLoaded', () => {
+  const previewRequested = new URLSearchParams(window.location.search).get('preview') === 'results';
+  const allowedHost = window.location.hostname === 'human-firewall-project-1.onrender.com'
+    || window.location.hostname === 'localhost'
+    || window.location.hostname === '127.0.0.1';
+
+  if (previewRequested && allowedHost) {
+    const banner = document.createElement('div');
+    banner.textContent = 'DEVELOPMENT PREVIEW ONLY — SAMPLE RESULTS — NO REAL PARTICIPANT DATA';
+    banner.setAttribute('role', 'status');
+    banner.style.cssText = 'position:sticky;top:0;z-index:9999;padding:12px;text-align:center;background:#f4c95d;color:#17202a;font:600 13px IBM Plex Mono,monospace;letter-spacing:.04em;';
+    document.body.prepend(banner);
+    App.showScreen('results');
+    if (window.Results && typeof Results.renderPreview === 'function') Results.renderPreview();
+    return;
+  }
+
   App.initialise();
 });
