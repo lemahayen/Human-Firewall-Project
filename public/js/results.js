@@ -8,6 +8,7 @@
 const Results = (() => {
   let loading = false;
   let observer = null;
+  let previewMode = false;
   const $ = id => document.getElementById(id);
 
   function showMessage(message) {
@@ -148,7 +149,7 @@ const Results = (() => {
     const screen = $('screen-results');
     if (!screen || observer) return;
     observer = new MutationObserver(() => {
-      if (isResultsVisible()) initialise();
+      if (!previewMode && isResultsVisible()) initialise();
     });
     observer.observe(screen, { attributes:true, attributeFilter:['class','style'] });
     if (isResultsVisible()) initialise();
@@ -159,6 +160,9 @@ const Results = (() => {
 
 
   function renderPreview() {
+    previewMode = true;
+    if (observer) observer.disconnect();
+
     const sample = [
       { assessment_type:'pre', status:'completed', score:2, question_count:6 },
       { assessment_type:'post', status:'completed', score:5, question_count:6 },
