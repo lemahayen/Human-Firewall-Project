@@ -414,18 +414,22 @@ const Missions = (() => {
 
     try {
       const result = await API.submitMission(missionId(state.activeMission), payload);
-      if (!result || result.completed !== true ||
+      if (!result || typeof result.completed !== 'boolean' ||
           !Number.isFinite(Number(result.score)) ||
-          !Number.isFinite(Number(result.total))) {
+          !Number.isFinite(Number(result.total)) ||
+          !Array.isArray(result.feedback)) {
         throw new Error('The server returned an invalid mission result.');
       }
 
-      const id = missionId(state.activeMission);
-      state.completed.add(id);
-      if (window.App && typeof window.App.markMissionCompleted === 'function') {
-        window.App.markMissionCompleted(id, result);
+      const mission = state.activeMission;
+      if (result.completed) {
+        const id = missionId(mission);
+        state.completed.add(id);
+        if (window.App && typeof window.App.markMissionCompleted === 'function') {
+          window.App.markMissionCompleted(id, result);
+        }
       }
-      renderResult(result, state.activeMission);
+      renderResult(result, mission);
     } catch (error) {
       message(error.message || 'Unable to submit this mission.', 'error');
       const retry = $('mission-submit');
@@ -444,36 +448,71 @@ const Missions = (() => {
     const score = Number(result.score);
     const total = Number(result.total);
     const percentage = Number(result.percentage ?? (total ? score / total * 100 : 0));
+    const passed = result.completed === true;
     const panel = el('div', 'panel mission-result');
     panel.append(
-      el('div', 'eyebrow', 'MISSION DEBRIEF'),
-      el('h2', '', 'GAME COMPLETED'),
-      el('p', '', mission.title)
+      el('div', 'eyebrow', passed ? 'MISSION DEBRIEF' : 'MISSION RETRY // AFTER-ACTION REVIEW'),
+      el('h2', '', passed ? 'MISSION COMPLETED' : 'MISSION NOT YET COMPLETE'),
+      el('p', '', mission.title),
+      el('p', 'mission-description', passed
+        ? 'All decisions were correct. The mission has been recorded as successfully completed.'
+        : 'Review each mistake and its consequence below. Correct your decisions and submit the mission again. You may retry until every decision is correct.')
     );
 
     const stats = el('div', 'stats-grid');
     const scoreBox = el('div', 'stat-box');
-    scoreBox.append(el('h3', '', `${score} / ${total}`), el('p', '', 'Correct actions'));
+    scoreBox.append(el('h3', '', `${score} / ${total}`), el('p', '', 'Correct decisions'));
     const percentBox = el('div', 'stat-box');
-    percentBox.append(el('h3', '', `${Math.round(percentage)}%`), el('p', '', 'Performance'));
+    percentBox.append(el('h3', '', `${Math.round(percentage)}%`), el('p', '', 'Mission accuracy'));
     stats.append(scoreBox, percentBox);
     panel.appendChild(stats);
-    panel.appendChild(el('h3', '', 'AFTER-ACTION REVIEW'));
+
+    const mistakes = (result.feedback || []).filter(item => item.correct !== true);
+    panel.appendChild(el('h3', '', passed ? 'SUCCESSFUL ACTION REVIEW' : `MISTAKES IDENTIFIED // ${mistakes.length}`));
 
     (result.feedback || []).forEach(item => {
-      const card = el('article', `mission-feedback-card ${item.correct ? 'correct' : 'review'}`);
-      const title = item.title || item.stepId || item.findingId || item.itemId || 'Mission action';
+      const correct = item.correct === true;
+      const card = el('article', `mission-feedback-card ${correct ? 'correct' : 'review'}`);
+      const title = item.title || item.stepId || item.findingId || item.itemId || 'Mission decision';
       card.append(
         el('strong', '', title),
-        el('p', '', item.explanation || (item.correct ? 'Correct.' : 'Review this action.'))
+        el('p', '', item.explanation || (correct ? 'Correct decision.' : 'This decision needs correction.'))
       );
+
+      if (!correct) {
+        card.append(
+          el('p', 'mission-mistake', `YOUR MISTAKE: ${item.mistake || 'This decision was incorrect.'}`),
+          el('p', 'mission-consequence', `POTENTIAL CONSEQUENCE: ${item.consequence || 'This could expose the organisation or delay its response.'}`)
+        );
+      } else {
+        card.append(el('p', 'mission-correct-note', 'CORRECT DECISION'));
+      }
       panel.appendChild(card);
     });
 
-    panel.appendChild(button('RETURN TO MISSIONS', 'btn primary', () => {
-      state.activeMission = null;
-      renderOverview();
-    }));
+    if (passed) {
+      panel.appendChild(button('RETURN TO MISSIONS', 'btn primary', () => {
+        state.activeMission = null;
+        renderOverview();
+      }));
+    } else {
+      panel.appendChild(button('RETRY MISSION', 'btn primary', () => {
+        if (state.loading) return;
+        const id = missionId(mission);
+        state.activeMission = mission;
+        state.sequence = Array.isArray(mission.steps) ? [...mission.steps] : [];
+        state.selectedItemId = null;
+        state.placements = Object.create(null);
+        state.findings = new Set();
+        if (mission.gameType === 'sequence') renderSequenceGame(mission);
+        else if (mission.gameType === 'classification') renderClassificationGame(mission);
+        else if (mission.gameType === 'email_investigation') renderPhishingGame(mission);
+      }));
+      panel.appendChild(button('RETURN TO MISSIONS', 'btn secondary', () => {
+        state.activeMission = null;
+        renderOverview();
+      }));
+    }
     container.appendChild(panel);
   }
 
