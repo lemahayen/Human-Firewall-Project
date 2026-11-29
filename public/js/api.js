@@ -1,17 +1,17 @@
-
 /*
  * HUMAN FIREWALL
  * API communication layer
  *
  * Handles communication between the frontend and backend.
  * Protected requests use the pseudonymous session token.
+ * Supports both decision-based missions and the interactive
+ * Phishing Detective findings submission.
  */
 
 'use strict';
 
 const API = (() => {
   const BASE_URL = '/api/v2';
-
   const TOKEN_KEY = 'hf_session_token';
   const CODE_KEY = 'hf_participant_code';
 
@@ -52,7 +52,7 @@ const API = (() => {
   async function request(url, options = {}, authenticated = true) {
     const headers = {
       Accept: 'application/json',
-      'Content-Type': 'application/json',
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(options.headers || {})
     };
 
@@ -60,9 +60,7 @@ const API = (() => {
       const token = getToken();
 
       if (!token) {
-        throw new Error(
-          'Your session has expired. Please register again.'
-        );
+        throw new Error('Your session has expired. Please register again.');
       }
 
       headers.Authorization = `Bearer ${token}`;
@@ -82,14 +80,15 @@ const API = (() => {
       );
     }
 
-    let data;
+    let data = {};
+    const responseText = await response.text();
 
-    try {
-      data = await response.json();
-    } catch {
-      throw new Error(
-        'The server returned an invalid response.'
-      );
+    if (responseText) {
+      try {
+        data = JSON.parse(responseText);
+      } catch {
+        throw new Error('The server returned an invalid response.');
+      }
     }
 
     if (!response.ok) {
@@ -98,7 +97,7 @@ const API = (() => {
       }
 
       throw new Error(
-        data.error || `Request failed (${response.status}).`
+        data.error || data.message || `Request failed (${response.status}).`
       );
     }
 
@@ -116,31 +115,71 @@ const API = (() => {
     );
   }
 
+  function safeId(value, label) {
+    if (typeof value !== 'string' || !value.trim()) {
+      throw new Error(`${label} is missing or invalid.`);
+    }
+    return encodeURIComponent(value);
+  }
+
+  // =========================================================
+  // MISSION SUBMISSION NORMALISATION
+  // =========================================================
+
+  function buildMissionSubmission(payload) {
+    // Existing missions submit an array of decision answers.
+    // Keep the established backend request shape unchanged.
+    if (Array.isArray(payload)) {
+      return { decisions: payload };
+    }
+
+    // Phishing Detective submits selected investigation findings.
+    if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+      if (!Array.isArray(payload.findings)) {
+        throw new Error('The phishing investigation findings are invalid.');
+      }
+
+      const findings = [...new Set(payload.findings)];
+
+      if (
+        findings.some(id => typeof id !== 'string' || !id.trim())
+      ) {
+        throw new Error('The phishing investigation contains an invalid finding.');
+      }
+
+      return {
+        findings,
+        response: typeof payload.response === 'string' ? payload.response : 'report'
+      };
+    }
+
+    throw new Error('The mission submission is invalid.');
+  }
+
   // =========================================================
   // PUBLIC API METHODS
   // =========================================================
 
   return {
-
     // -------------------------------------------------------
     // Session
     // -------------------------------------------------------
 
     getToken,
-
     getParticipantCode,
-
     clearSession,
 
-    async register(consentAccepted) {
-      const data = await post(
-        `${BASE_URL}/register`,
-        { consentAccepted },
-        false
-      );
+    async register(consentOrDetails) {
+      // Supports the original register(true) call and a future
+      // registration form that sends a details object.
+      const body = typeof consentOrDetails === 'boolean'
+        ? { consentAccepted: consentOrDetails }
+        : consentOrDetails && typeof consentOrDetails === 'object'
+          ? { ...consentOrDetails }
+          : { consentAccepted: false };
 
+      const data = await post(`${BASE_URL}/register`, body, false);
       saveSession(data);
-
       return data;
     },
 
@@ -154,18 +193,15 @@ const API = (() => {
 
     startAssessment(type) {
       return post(
-        `${BASE_URL}/assessments/${encodeURIComponent(type)}/start`,
+        `${BASE_URL}/assessments/${safeId(type, 'Assessment type')}/start`,
         {}
       );
     },
 
     submitAssessment(type, attemptId, answers) {
       return post(
-        `${BASE_URL}/assessments/${encodeURIComponent(type)}/submit`,
-        {
-          attemptId,
-          answers
-        }
+        `${BASE_URL}/assessments/${safeId(type, 'Assessment type')}/submit`,
+        { attemptId, answers }
       );
     },
 
@@ -174,21 +210,19 @@ const API = (() => {
     // -------------------------------------------------------
 
     getCheckpoints(moduleId) {
-      return request(
-        `${BASE_URL}/modules/${encodeURIComponent(moduleId)}/checkpoints`
-      );
+      return request(`${BASE_URL}/modules/${safeId(moduleId, 'Module ID')}/checkpoints`);
     },
 
     answerCheckpoint(moduleId, questionId, selectedOption) {
       return post(
-        `${BASE_URL}/modules/${encodeURIComponent(moduleId)}/checkpoints/${encodeURIComponent(questionId)}/answer`,
+        `${BASE_URL}/modules/${safeId(moduleId, 'Module ID')}/checkpoints/${safeId(questionId, 'Question ID')}/answer`,
         { selectedOption }
       );
     },
 
     completeVideo(moduleId) {
       return post(
-        `${BASE_URL}/modules/${encodeURIComponent(moduleId)}/video-complete`,
+        `${BASE_URL}/modules/${safeId(moduleId, 'Module ID')}/video-complete`,
         {}
       );
     },
@@ -201,10 +235,12 @@ const API = (() => {
       return request(`${BASE_URL}/missions`);
     },
 
-    submitMission(missionId, decisions) {
+    submitMission(missionId, payload) {
+      const body = buildMissionSubmission(payload);
+
       return post(
-        `${BASE_URL}/missions/${encodeURIComponent(missionId)}/submit`,
-        { decisions }
+        `${BASE_URL}/missions/${safeId(missionId, 'Mission ID')}/submit`,
+        body
       );
     },
 
@@ -221,15 +257,9 @@ const API = (() => {
     // -------------------------------------------------------
 
     getLeaderboard() {
-      return request(
-        '/api/leaderboard',
-        {},
-        false
-      );
+      return request('/api/leaderboard', {}, false);
     }
-
   };
-
 })();
 
 // Make the API available to other frontend modules.
