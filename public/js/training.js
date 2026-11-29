@@ -845,6 +845,9 @@ const Training = (() => {
 
       state.videoCompleted = true;
 
+      const retryButton = $('training-video-retry');
+      if (retryButton) hideElement(retryButton);
+
       showFeedback(
         'Video completion recorded. Complete both checkpoint questions to finish this module.',
         'success'
