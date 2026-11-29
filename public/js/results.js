@@ -1,11 +1,11 @@
-
 /*
  * ============================================================
- * HUMAN FIREWALL
+ * HUMAN FIREWALL - CyT-AL3
  * Results and Performance Controller
  *
- * Assessment scores and leaderboard records are supplied by
- * the backend. This file does not calculate or modify scores.
+ * Reads saved assessment results from the backend.
+ * Uses the existing results layout in index.html.
+ * Does not calculate or modify assessment scores.
  * ============================================================
  */
 
@@ -13,11 +13,9 @@
 
 const Results = (() => {
   const state = {
-    data: null,
-    leaderboard: [],
     loading: false,
     loaded: false,
-    leaderboardUnavailable: false
+    observer: null
   };
 
   const $ = id => document.getElementById(id);
@@ -26,581 +24,423 @@ const Results = (() => {
   // DOM HELPERS
   // ----------------------------------------------------------
 
-  function createElement(tag, className, text) {
-    const element = document.createElement(tag);
+  function setText(id, value) {
+    const element = $(id);
+    if (element) element.textContent = String(value);
+  }
 
-    if (className) element.className = className;
-    if (text !== undefined && text !== null) {
-      element.textContent = String(text);
+  function showMessage(message, type = 'warning') {
+    const element = $('results-message');
+    if (!element) return;
+
+    element.textContent = message;
+    element.className = `feedback ${type}`;
+    element.hidden = false;
+  }
+
+  function clearMessage() {
+    const element = $('results-message');
+    if (!element) return;
+
+    element.textContent = '';
+    element.className = 'feedback hidden';
+    element.hidden = true;
+  }
+
+  function formatScore(result) {
+    if (!result || result.status !== 'completed') return '--';
+
+    const score = Number(result.score);
+    const total = Number(result.question_count ?? result.total);
+
+    if (!Number.isFinite(score) || !Number.isFinite(total) || total <= 0) {
+      return '--';
     }
 
-    return element;
-  }
+    const percentage = Number(result.percentage);
 
-  function getContainer() {
-    let container = $('results-container');
-
-    if (container) return container;
-
-    const screen = $('screen-results');
-
-    if (!screen) {
-      throw new Error('The results screen was not found in index.html.');
+    if (Number.isFinite(percentage)) {
+      return `${score}/${total} (${Math.round(percentage)}%)`;
     }
 
-    container = document.createElement('div');
-    container.id = 'results-container';
-    screen.appendChild(container);
-
-    return container;
-  }
-
-  function createSection(title, description) {
-    const section = createElement('section', 'results-section');
-    section.appendChild(createElement('h3', '', title));
-
-    if (description) {
-      section.appendChild(createElement('p', '', description));
-    }
-
-    return section;
-  }
-
-  function createProgressBar(percentage) {
-    const safe = Math.max(0, Math.min(100, Number(percentage) || 0));
-    const wrapper = createElement('div', 'results-progress');
-    const track = createElement('div', 'results-progress-track');
-    const fill = createElement('div', 'results-progress-fill');
-
-    fill.style.width = `${safe}%`;
-    track.appendChild(fill);
-    wrapper.appendChild(track);
-
-    return wrapper;
-  }
-
-  function createStatBox(title, value, description) {
-    const box = createElement('div', 'stat-box');
-    box.appendChild(createElement('h3', '', value));
-    box.appendChild(createElement('p', '', title));
-
-    if (description) {
-      box.appendChild(createElement('small', '', description));
-    }
-
-    return box;
-  }
-
-  // ----------------------------------------------------------
-  // ASSESSMENT DATA HELPERS
-  // ----------------------------------------------------------
-
-  function firstDefined(object, keys) {
-    if (!object) return undefined;
-
-    for (const key of keys) {
-      if (object[key] !== undefined && object[key] !== null) {
-        return object[key];
-      }
-    }
-
-    return undefined;
-  }
-
-  function getScore(result) {
-    const value = firstDefined(result, ['score', 'correct']);
-    if (value === undefined || value === '') return null;
-
-    const number = Number(value);
-    return Number.isFinite(number) ? number : null;
-  }
-
-  function getTotal(result) {
-    const value = firstDefined(result, ['total', 'questionCount', 'question_count']);
-    if (value === undefined || value === '') return null;
-
-    const number = Number(value);
-    return Number.isFinite(number) && number > 0 ? number : null;
+    return `${score}/${total}`;
   }
 
   function getPercentage(result) {
-    if (!result) return null;
+    if (!result || result.status !== 'completed') return null;
 
-    const supplied = firstDefined(result, ['percentage', 'percent']);
-    if (supplied !== undefined && supplied !== '') {
-      const number = Number(supplied);
-      return Number.isFinite(number)
-        ? Math.max(0, Math.min(100, number))
-        : null;
+    const supplied = Number(result.percentage);
+
+    if (Number.isFinite(supplied)) {
+      return supplied;
     }
 
-    const score = getScore(result);
-    const total = getTotal(result);
+    const score = Number(result.score);
+    const total = Number(result.question_count ?? result.total);
 
-    if (score === null || total === null) return null;
-    return Math.round((score / total) * 100);
-  }
-
-  function getRank(result) {
-    return firstDefined(result, ['rankTitle', 'rank_title', 'rank']) || 'Unranked';
-  }
-
-  function getTopicBreakdown(result) {
-    const value = firstDefined(result, ['topicBreakdown', 'topic_breakdown']);
-    return Array.isArray(value) ? value : [];
-  }
-
-  function getTopicName(topic) {
-    return firstDefined(topic, ['topic', 'name', 'category']) || 'General';
-  }
-
-  function getTopicScore(topic) {
-    const number = Number(topic && topic.score);
-    return Number.isFinite(number) ? number : 0;
-  }
-
-  function getTopicTotal(topic) {
-    const number = Number(topic && topic.total);
-    return Number.isFinite(number) ? number : 0;
-  }
-
-  function getTopicPercentage(topic) {
-    const supplied = firstDefined(topic, ['percentage', 'percent']);
-
-    if (supplied !== undefined && supplied !== '') {
-      const number = Number(supplied);
-      return Number.isFinite(number)
-        ? Math.max(0, Math.min(100, number))
-        : 0;
+    if (!Number.isFinite(score) || !Number.isFinite(total) || total <= 0) {
+      return null;
     }
 
-    const total = getTopicTotal(topic);
-    return total > 0
-      ? Math.round((getTopicScore(topic) / total) * 100)
-      : 0;
+    return (score / total) * 100;
   }
 
-  function calculateImprovement(pre, post) {
+  function getAssessment(assessments, type) {
+    if (!Array.isArray(assessments)) return null;
+
+    const matching = assessments.filter(item =>
+      (item.assessment_type || item.assessmentType) === type &&
+      item.status === 'completed'
+    );
+
+    return matching.length ? matching[matching.length - 1] : null;
+  }
+
+  // ----------------------------------------------------------
+  // RANK INFORMATION
+  // ----------------------------------------------------------
+
+  function getRankDescription(percentage) {
+    if (percentage === null) return '';
+
+    if (percentage < 50) {
+      return 'Continue developing your cybersecurity awareness. The required pass mark is 50%.';
+    }
+
+    if (percentage < 60) {
+      return 'You have achieved the Cyber Recruit level.';
+    }
+
+    if (percentage < 70) {
+      return 'You have demonstrated developing cybersecurity awareness as a Threat Hunter.';
+    }
+
+    if (percentage < 80) {
+      return 'You have demonstrated strong cybersecurity awareness as a Cyber Sentinel.';
+    }
+
+    if (percentage < 90) {
+      return 'You have demonstrated very strong cybersecurity awareness as a Cyber Guardian.';
+    }
+
+    return 'You have achieved the highest cybersecurity rank: Cyber Overlord.';
+  }
+
+  function renderRank(finalResult) {
+    if (!finalResult) {
+      setText('result-rank', 'Awaiting assessment');
+      setText('result-description', 'A completed final assessment is required to determine your rank.');
+      return;
+    }
+
+    const rank = finalResult.rank_title ||
+      finalResult.rankTitle ||
+      'Unranked';
+
+    setText('result-rank', rank);
+    setText(
+      'result-description',
+      getRankDescription(getPercentage(finalResult))
+    );
+  }
+
+  // ----------------------------------------------------------
+  // KNOWLEDGE IMPROVEMENT
+  // ----------------------------------------------------------
+
+  function renderImprovement(pre, post) {
     const before = getPercentage(pre);
     const after = getPercentage(post);
 
-    return before === null || after === null
-      ? null
-      : after - before;
-  }
-
-  // ----------------------------------------------------------
-  // ASSESSMENT COMPARISON
-  // ----------------------------------------------------------
-
-  function renderAssessmentComparison(pre, post, finalResult) {
-    const section = createSection(
-      'Assessment Performance',
-      'Compare your knowledge before and after the training programme.'
-    );
-
-    const grid = createElement('div', 'stats-grid');
-    const assessments = [
-      {
-        title: 'Pre-training assessment',
-        result: pre,
-        description: 'Baseline knowledge'
-      },
-      {
-        title: 'Post-training assessment',
-        result: post,
-        description: 'Knowledge after training'
-      },
-      {
-        title: 'Final assessment',
-        result: finalResult,
-        description: 'Scenario-based evaluation'
-      }
-    ];
-
-    assessments.forEach(item => {
-      const percentage = getPercentage(item.result);
-
-      grid.appendChild(createStatBox(
-        item.title,
-        percentage === null ? 'N/A' : `${Math.round(percentage)}%`,
-        item.description
-      ));
-    });
-
-    section.appendChild(grid);
-
-    const improvement = calculateImprovement(pre, post);
-
-    if (improvement !== null) {
-      let message;
-
-      if (improvement > 0) {
-        message = `Your assessment performance improved by ${improvement} percentage points.`;
-      } else if (improvement < 0) {
-        message = `Your assessment performance decreased by ${Math.abs(improvement)} percentage points.`;
-      } else {
-        message = 'Your assessment performance remained unchanged.';
-      }
-
-      section.appendChild(createElement('p', 'results-improvement', message));
+    if (before === null || after === null) {
+      setText(
+        'result-improvement',
+        'Knowledge improvement will appear after both pre-training and post-training assessments are completed.'
+      );
+      return;
     }
 
-    return section;
-  }
+    const difference = after - before;
+    const formatted = `${Math.abs(difference).toFixed(1)} percentage points`;
 
-  // ----------------------------------------------------------
-  // FINAL RESULT
-  // ----------------------------------------------------------
-
-  function renderFinalResult(finalResult) {
-    const section = createSection(
-      'Final Assessment Outcome',
-      'Your final assessment was evaluated by the server.'
-    );
-
-    if (!finalResult) {
-      section.appendChild(createElement(
-        'p',
-        '',
-        'Final assessment results are not available.'
-      ));
-      return section;
+    if (difference > 0) {
+      setText('result-improvement', `Your knowledge improved by ${formatted}.`);
+    } else if (difference < 0) {
+      setText('result-improvement', `Your score decreased by ${formatted}.`);
+    } else {
+      setText('result-improvement', 'Your assessment performance remained unchanged.');
     }
-
-    const percentage = getPercentage(finalResult);
-    const passed = finalResult.passed === true;
-    const status = createElement(
-      'div',
-      passed ? 'feedback success' : 'feedback warning',
-      passed
-        ? 'PASS - Assessment completed successfully'
-        : 'NOT PASSED - The required pass mark was not achieved'
-    );
-
-    section.appendChild(status);
-
-    if (percentage !== null) {
-      section.appendChild(createProgressBar(percentage));
-      section.appendChild(createElement(
-        'p',
-        '',
-        `Final score: ${Math.round(percentage)}%`
-      ));
-    }
-
-    const passMark = firstDefined(finalResult, ['passMark', 'pass_mark']);
-    section.appendChild(createElement(
-      'p',
-      '',
-      `Pass mark: ${passMark === undefined ? 50 : passMark}%`
-    ));
-
-    section.appendChild(createElement(
-      'p',
-      '',
-      `Final rank: ${getRank(finalResult)}`
-    ));
-
-    return section;
   }
 
   // ----------------------------------------------------------
   // TOPIC PERFORMANCE
+  // Backend returns an object:
+  // {
+  //   password_security: { correct: 2, total: 3 },
+  //   phishing: { correct: 3, total: 4 }
+  // }
   // ----------------------------------------------------------
 
-  function renderTopicPerformance(finalResult) {
-    const section = createSection(
-      'Topic Performance',
-      'Review your performance across the cybersecurity topics.'
-    );
+  function renderTopics(finalResult) {
+    const container = $('result-topic-breakdown');
+    if (!container) return;
 
-    const topics = getTopicBreakdown(finalResult);
+    container.replaceChildren();
+
+    const breakdown = finalResult && finalResult.topicBreakdown;
+
+    if (!breakdown || typeof breakdown !== 'object') {
+      container.textContent = 'Topic results are not available.';
+      return;
+    }
+
+    const topics = Array.isArray(breakdown)
+      ? breakdown
+      : Object.entries(breakdown).map(([name, values]) => ({
+          topic: name,
+          correct: values.correct,
+          total: values.total
+        }));
 
     if (!topics.length) {
-      section.appendChild(createElement(
-        'p',
-        '',
-        'Topic-level performance data is not available.'
-      ));
-      return section;
+      container.textContent = 'Topic results are not available.';
+      return;
     }
 
     topics.forEach(topic => {
-      const percentage = getTopicPercentage(topic);
-      const row = createElement('div', 'topic-performance');
-      const header = createElement('div', 'topic-performance-header');
+      const correct = Number(topic.correct ?? topic.score);
+      const total = Number(topic.total);
 
-      header.appendChild(createElement('strong', '', getTopicName(topic)));
-      header.appendChild(createElement(
-        'span',
-        '',
-        `${getTopicScore(topic)} / ${getTopicTotal(topic)} (${Math.round(percentage)}%)`
-      ));
+      if (!Number.isFinite(correct) || !Number.isFinite(total) || total <= 0) {
+        return;
+      }
 
-      row.appendChild(header);
-      row.appendChild(createProgressBar(percentage));
-      section.appendChild(row);
+      const percentage = Math.round((correct / total) * 100);
+
+      const row = document.createElement('div');
+      row.className = 'topic-performance';
+
+      const heading = document.createElement('div');
+      heading.className = 'topic-performance-header';
+
+      const name = document.createElement('strong');
+      name.textContent = String(topic.topic || topic.name || 'General')
+        .replaceAll('_', ' ')
+        .replace(/\b\w/g, character => character.toUpperCase());
+
+      const score = document.createElement('span');
+      score.textContent = `${correct}/${total} (${percentage}%)`;
+
+      heading.append(name, score);
+
+      const track = document.createElement('div');
+      track.className = 'results-progress-track';
+
+      const fill = document.createElement('div');
+      fill.className = 'results-progress-fill';
+      fill.style.width = `${Math.max(0, Math.min(100, percentage))}%`;
+
+      track.appendChild(fill);
+      row.append(heading, track);
+      container.appendChild(row);
     });
 
-    return section;
+    if (!container.children.length) {
+      container.textContent = 'Topic results are not available.';
+    }
   }
 
   // ----------------------------------------------------------
   // LEADERBOARD
   // ----------------------------------------------------------
 
-  function getParticipantDisplayName(participant) {
-    /*
-     * Prefer the participant's chosen public display name.
-     * Fall back to a composed name, then to the pseudonymous code.
-     * This also supports older leaderboard records.
-     */
-    const displayName = firstDefined(participant, [
-      'displayName',
-      'display_name',
-      'participantName',
-      'participant_name',
-      'name'
-    ]);
+  function formatTime(seconds) {
+    const value = Number(seconds);
 
-    if (typeof displayName === 'string' && displayName.trim()) {
-      return displayName.trim();
-    }
+    if (!Number.isFinite(value) || value < 0) return '--';
 
-    const firstName = firstDefined(participant, ['firstName', 'first_name']);
-    const lastName = firstDefined(participant, ['lastName', 'last_name']);
-    const composedName = [firstName, lastName]
-      .filter(value => typeof value === 'string' && value.trim())
-      .join(' ')
-      .trim();
+    const minutes = Math.floor(value / 60);
+    const remaining = value % 60;
 
-    if (composedName) return composedName;
-
-    return firstDefined(participant, [
-      'participantCode',
-      'participant_code',
-      'username'
-    ]) || 'Participant';
+    return `${minutes}m ${remaining}s`;
   }
 
-  function getLeaderboardScore(participant) {
-    const value = firstDefined(participant, [
-      'finalScore',
-      'final_score',
-      'percentage',
-      'score'
-    ]);
+  function renderLeaderboard(records) {
+    const body = $('leaderboard-body');
+    if (!body) return;
 
-    if (value === undefined || value === '') return 'N/A';
+    body.replaceChildren();
 
-    const number = Number(value);
-    return Number.isFinite(number)
-      ? `${Math.round(number)}%`
-      : String(value);
-  }
+    if (!Array.isArray(records) || !records.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
 
-  function renderLeaderboard() {
-    const section = createSection(
-      'Cyber Defence Leaderboard',
-      'Participants are displayed using their selected public name or pseudonymous code.'
-    );
+      cell.colSpan = 5;
+      cell.textContent = 'No completed final assessments are currently available.';
 
-    if (state.leaderboardUnavailable) {
-      section.appendChild(createElement(
-        'p',
-        'feedback warning',
-        'The leaderboard could not be loaded. Your assessment results are still available.'
-      ));
-      return section;
+      row.appendChild(cell);
+      body.appendChild(row);
+      return;
     }
 
-    if (!state.leaderboard.length) {
-      section.appendChild(createElement(
-        'p',
-        '',
-        'No completed assessment records are currently available for the leaderboard.'
-      ));
-      return section;
-    }
-
-    const table = document.createElement('table');
-    table.className = 'results-leaderboard';
-
-    const thead = document.createElement('thead');
-    const headerRow = document.createElement('tr');
-
-    ['Rank', 'Participant', 'Final score', 'Cybersecurity title']
-      .forEach(label => headerRow.appendChild(createElement('th', '', label)));
-
-    thead.appendChild(headerRow);
-
-    const tbody = document.createElement('tbody');
-
-    state.leaderboard.forEach((participant, index) => {
+    records.forEach((participant, index) => {
       const row = document.createElement('tr');
 
-      const rank = firstDefined(participant, ['rank', 'position']) ?? index + 1;
-      const title = firstDefined(participant, [
-        'rankTitle',
-        'rank_title',
-        'title'
-      ]) || 'Unranked';
+      const values = [
+        participant.rank ?? index + 1,
+        participant.username || participant.participant_code || 'Participant',
+        Number.isFinite(Number(participant.final_score))
+          ? `${Math.round(Number(participant.final_score))}%`
+          : '--',
+        participant.rank_title || participant.rankTitle || 'Unranked',
+        formatTime(participant.time_seconds ?? participant.timeSeconds)
+      ];
 
-      [
-        rank,
-        getParticipantDisplayName(participant),
-        getLeaderboardScore(participant),
-        title
-      ].forEach(value => {
-        row.appendChild(createElement('td', '', value));
+      values.forEach(value => {
+        const cell = document.createElement('td');
+        cell.textContent = String(value);
+        row.appendChild(cell);
       });
 
-      tbody.appendChild(row);
+      body.appendChild(row);
     });
-
-    table.append(thead, tbody);
-    section.appendChild(table);
-
-    return section;
   }
 
   // ----------------------------------------------------------
-  // COMPLETE RESULTS PAGE
+  // DISPLAY SAVED RESULTS
   // ----------------------------------------------------------
 
-  function render() {
-    if (!state.data) return;
+  function displayResults(progress, leaderboard) {
+    const assessments = progress.assessments || [];
 
-    const container = getContainer();
-    container.replaceChildren();
+    const pre = getAssessment(assessments, 'pre');
+    const post = getAssessment(assessments, 'post');
+    const finalResult = getAssessment(assessments, 'final');
 
-    const panel = createElement('div', 'panel');
+    setText('result-pre-score', formatScore(pre));
+    setText('result-post-score', formatScore(post));
+    setText('result-final-score', formatScore(finalResult));
 
-    panel.appendChild(createElement(
-      'h2',
-      '',
-      'Your Human Firewall Results'
-    ));
+    // XP is a separate gameplay measure. Do not invent or derive it
+    // from assessment scores.
+    if (!$('result-game-xp')) {
+      console.warn('The result-game-xp element was not found.');
+    }
 
-    panel.appendChild(createElement(
-      'p',
-      '',
-      'Your cybersecurity awareness training results are shown below.'
-    ));
+    renderImprovement(pre, post);
+    renderRank(finalResult);
+    renderTopics(finalResult);
+    renderLeaderboard(leaderboard);
 
-    panel.appendChild(renderAssessmentComparison(
-      state.data.pre,
-      state.data.post,
-      state.data.final
-    ));
-
-    panel.appendChild(renderFinalResult(state.data.final));
-    panel.appendChild(renderTopicPerformance(state.data.final));
-    panel.appendChild(renderLeaderboard());
-
-    const logoutButton = createElement(
-      'button',
-      'btn secondary',
-      'END TRAINING SESSION'
-    );
-
-    logoutButton.id = 'results-logout';
-    logoutButton.type = 'button';
-
-    logoutButton.addEventListener('click', () => {
-      if (window.App && typeof window.App.logout === 'function') {
-        window.App.logout();
-      }
-    });
-
-    panel.appendChild(logoutButton);
-    container.appendChild(panel);
+    state.loaded = true;
   }
 
   // ----------------------------------------------------------
-  // LOAD RESULTS
+  // LOAD FROM BACKEND
   // ----------------------------------------------------------
 
   async function initialise() {
     if (state.loading) return;
 
+    if (!window.API || typeof API.getProgress !== 'function') {
+      showMessage('The progress API is unavailable. Please refresh and try again.');
+      return;
+    }
+
     state.loading = true;
-
-    const container = getContainer();
-    container.replaceChildren();
-
-    const loadingPanel = createElement('div', 'panel');
-    loadingPanel.appendChild(createElement(
-      'p',
-      '',
-      'Preparing your cybersecurity performance report...'
-    ));
-    container.appendChild(loadingPanel);
+    clearMessage();
 
     try {
-      const appState = window.App ? window.App.state : null;
+      // Progress is session-authenticated and includes completed
+      // pre, post and final assessment records.
+      const progress = await API.getProgress();
 
-      if (!appState || !appState.assessmentResults) {
-        throw new Error('Assessment results could not be accessed.');
+      if (!progress || !Array.isArray(progress.assessments)) {
+        throw new Error('The server returned an unexpected assessment progress response.');
       }
 
-      state.data = {
-        pre: appState.assessmentResults.pre || null,
-        post: appState.assessmentResults.post || null,
-        final: appState.assessmentResults.final || null
-      };
-
-      if (!state.data.final) {
-        throw new Error('Your final assessment has not been completed.');
-      }
-
-      state.leaderboardUnavailable = false;
+      let leaderboard = [];
 
       try {
         const response = await API.getLeaderboard();
 
         if (Array.isArray(response)) {
-          state.leaderboard = response;
+          leaderboard = response;
         } else if (response && Array.isArray(response.leaderboard)) {
-          state.leaderboard = response.leaderboard;
-        } else {
-          state.leaderboard = [];
+          leaderboard = response.leaderboard;
         }
       } catch (error) {
-        state.leaderboard = [];
-        state.leaderboardUnavailable = true;
+        console.error('Leaderboard loading failed:', error);
+        showMessage('Your assessment results loaded, but the leaderboard is temporarily unavailable.', 'warning');
       }
 
-      state.loaded = true;
-      render();
-    } catch (error) {
-      container.replaceChildren();
+      displayResults(progress, leaderboard);
 
-      const panel = createElement('div', 'panel');
-      panel.appendChild(createElement('h2', '', 'Results unavailable'));
-      panel.appendChild(createElement(
-        'p',
-        '',
+      if (!progress.assessments.some(item => item.status === 'completed')) {
+        showMessage('No completed assessment records were returned for this session. Your scores have not been fabricated.', 'warning');
+      }
+    } catch (error) {
+      console.error('Results loading failed:', error);
+
+      showMessage(
         error && error.message
           ? error.message
-          : 'Unable to prepare your results.'
-      ));
-
-      const retryButton = createElement('button', 'btn primary', 'TRY AGAIN');
-      retryButton.type = 'button';
-      retryButton.addEventListener('click', initialise);
-
-      panel.appendChild(retryButton);
-      container.appendChild(panel);
+          : 'Unable to retrieve your saved assessment results.',
+        'warning'
+      );
     } finally {
       state.loading = false;
     }
   }
 
+  // ----------------------------------------------------------
+  // AUTOMATIC RESULTS SCREEN DETECTION
+  // ----------------------------------------------------------
+
+  function isResultsVisible() {
+    const screen = $('screen-results');
+
+    return Boolean(
+      screen &&
+      !screen.classList.contains('hidden') &&
+      screen.classList.contains('active')
+    );
+  }
+
+  function bindScreenObserver() {
+    const screen = $('screen-results');
+
+    if (!screen || state.observer) return;
+
+    state.observer = new MutationObserver(() => {
+      if (isResultsVisible()) {
+        initialise();
+      }
+    });
+
+    state.observer.observe(screen, {
+      attributes: true,
+      attributeFilter: ['class', 'style']
+    });
+
+    if (isResultsVisible()) {
+      initialise();
+    }
+  }
+
+  function bindEvents() {
+    bindScreenObserver();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindEvents);
+  } else {
+    bindEvents();
+  }
+
   return {
     initialise,
-    render
+    bindEvents
   };
 })();
 
