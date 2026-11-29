@@ -910,10 +910,10 @@ const App = (() => {
 
     if (
       window.Results &&
-      typeof window.Results.render === 'function'
+      typeof window.Results.initialise === 'function'
     ) {
 
-      await window.Results.render(finalResult);
+      await window.Results.initialise();
 
     } else {
 
