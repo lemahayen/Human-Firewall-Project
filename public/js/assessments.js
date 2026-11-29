@@ -455,7 +455,8 @@ const Assessments = (() => {
 
       } else {
 
-        nextButton.textContent = 'VIEW FINAL RESULTS';
+        // Final results are opened automatically after submission.
+        nextButton.classList.add('hidden');
 
       }
 
@@ -667,6 +668,13 @@ const Assessments = (() => {
       }
 
       displayResult(result);
+
+      // Do not require the participant to click VIEW FINAL RESULTS.
+      // Open the results screen immediately after the server confirms
+      // that the final assessment has been recorded.
+      if (currentType === 'final') {
+        await app.showResults(result);
+      }
 
     } catch (error) {
 
