@@ -1095,9 +1095,31 @@ app.get('/api/v2/modules/:moduleId/checkpoints', requireSession, async (req, res
         );
       }
 
+      // Return only a completion flag for each checkpoint question.
+      // Correct-answer keys and selected options remain server-side.
+      const answeredResult = await client.query(
+        `SELECT DISTINCT question_id
+         FROM hf_checkpoint_responses
+         WHERE session_id=$1 AND is_correct=TRUE
+           AND question_id = ANY($2::text[])`,
+        [req.session.session_id, questionOrder]
+      );
+      const correctlyAnswered = new Set(
+        answeredResult.rows.map(row => row.question_id)
+      );
+
+      const orderedQuestions = buildOrderedQuestions(
+        questions.rows,
+        questionOrder,
+        optionOrder
+      ).map(question => ({
+        ...question,
+        correctlyAnswered:correctlyAnswered.has(question.questionId)
+      }));
+
       return {
         moduleId,
-        questions:buildOrderedQuestions(questions.rows, questionOrder, optionOrder)
+        questions:orderedQuestions
       };
     });
 
