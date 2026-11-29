@@ -8,12 +8,12 @@
  * - YouTube training videos
  * - Server-recorded video completion
  * - Server-validated checkpoint questions
- * - Training progress restoration
+ * - Server-based progress restoration
  * - Checkpoint retry handling
  * - Module progression
  *
- * XP is not awarded locally. It must be recorded by the
- * backend before it can be presented as permanently earned.
+ * XP is not awarded locally. It must be persisted by the
+ * backend before it can be displayed as earned.
  * ============================================================
  */
 
@@ -54,6 +54,8 @@ const Training = (() => {
     currentModuleIndex: 0,
     currentModule: null,
     player: null,
+    playerReady: false,
+    playerLoading: false,
 
     videoEnded: false,
     videoCompleted: false,
@@ -61,9 +63,9 @@ const Training = (() => {
 
     checkpointCompleted: false,
     checkpointAwaitingNext: false,
-
     checkpoints: [],
     currentCheckpointIndex: 0,
+    correctCheckpointIds: new Set(),
 
     submittingCheckpoint: false,
     moduleComplete: false,
@@ -72,8 +74,7 @@ const Training = (() => {
     moduleProgress: new Map(),
 
     initialised: false,
-    playerReady: false,
-    playerLoading: false
+    restoringProgress: false
   };
 
   const $ = id => document.getElementById(id);
@@ -85,6 +86,45 @@ const Training = (() => {
     }
 
     return null;
+  }
+
+  // ==========================================================
+  // RESPONSE HELPERS
+  // ==========================================================
+
+  function unwrapResponse(response) {
+    if (
+      response &&
+      typeof response === 'object' &&
+      response.data &&
+      typeof response.data === 'object'
+    ) {
+      return response.data;
+    }
+
+    return response;
+  }
+
+  function isTrue(value) {
+    return value === true ||
+      value === 1 ||
+      value === '1' ||
+      value === 'true';
+  }
+
+  function getFirstDefined(object, keys) {
+    if (!object) return undefined;
+
+    for (const key of keys) {
+      if (
+        object[key] !== undefined &&
+        object[key] !== null
+      ) {
+        return object[key];
+      }
+    }
+
+    return undefined;
   }
 
   // ==========================================================
@@ -157,6 +197,11 @@ const Training = (() => {
       'training-module-description'
     );
 
+    const counter = getElement(
+      'module-counter',
+      'training-module-counter'
+    );
+
     if (title) {
       title.textContent = state.currentModule.title;
     }
@@ -164,11 +209,6 @@ const Training = (() => {
     if (description) {
       description.textContent = state.currentModule.description;
     }
-
-    const counter = getElement(
-      'module-counter',
-      'training-module-counter'
-    );
 
     if (counter) {
       counter.textContent =
@@ -178,6 +218,7 @@ const Training = (() => {
 
   function updateProgressDisplay() {
     const completed = state.completedModules.size;
+
     const percentage = Math.round(
       (completed / MODULES.length) * 100
     );
@@ -187,14 +228,14 @@ const Training = (() => {
       'module-progress-fill'
     );
 
-    if (progress) {
-      progress.style.width = `${percentage}%`;
-    }
-
     const progressText = getElement(
       'training-progress-text',
       'module-progress-text'
     );
+
+    if (progress) {
+      progress.style.width = `${percentage}%`;
+    }
 
     if (progressText) {
       progressText.textContent =
@@ -203,79 +244,98 @@ const Training = (() => {
   }
 
   // ==========================================================
-  // PROGRESS RESPONSE NORMALISATION
+  // SERVER PROGRESS NORMALISATION
   // ==========================================================
 
   function getModuleRecords(response) {
-    if (!response) return [];
+    const data = unwrapResponse(response);
 
-    if (Array.isArray(response.modules)) {
-      return response.modules;
+    if (!data) return [];
+
+    if (Array.isArray(data.modules)) {
+      return data.modules;
     }
 
     if (
-      response.progress &&
-      Array.isArray(response.progress.modules)
+      data.progress &&
+      Array.isArray(data.progress.modules)
     ) {
-      return response.progress.modules;
+      return data.progress.modules;
     }
 
     if (
-      response.data &&
-      Array.isArray(response.data.modules)
+      data.data &&
+      Array.isArray(data.data.modules)
     ) {
-      return response.data.modules;
+      return data.data.modules;
+    }
+
+    if (Array.isArray(data.moduleProgress)) {
+      return data.moduleProgress;
+    }
+
+    if (Array.isArray(data.module_progress)) {
+      return data.module_progress;
+    }
+
+    // Also support progress returned as an object keyed
+    // by module ID.
+    const keyedProgress =
+      data.moduleProgress ||
+      data.module_progress ||
+      data.modules;
+
+    if (
+      keyedProgress &&
+      typeof keyedProgress === 'object' &&
+      !Array.isArray(keyedProgress)
+    ) {
+      return Object.entries(keyedProgress).map(
+        ([moduleId, progress]) => ({
+          moduleId,
+          ...(progress || {})
+        })
+      );
     }
 
     return [];
   }
 
   function getModuleId(record) {
-    if (!record) return null;
-
-    return record.moduleId ||
-      record.module_id ||
-      record.id ||
-      null;
-  }
-
-  function getBoolean(record, names) {
-    for (const name of names) {
-      if (record[name] !== undefined && record[name] !== null) {
-        return record[name] === true ||
-          record[name] === 1 ||
-          record[name] === 'true';
-      }
-    }
-
-    return false;
+    return getFirstDefined(record, [
+      'moduleId',
+      'module_id',
+      'id'
+    ]) || null;
   }
 
   function normaliseModuleProgress(record) {
     return {
-      videoCompleted: getBoolean(record, [
+      videoCompleted: isTrue(getFirstDefined(record, [
         'videoCompleted',
         'video_completed'
-      ]),
+      ])),
 
-      checkpointCompleted: getBoolean(record, [
+      checkpointCompleted: isTrue(getFirstDefined(record, [
         'checkpointCompleted',
         'checkpoint_completed'
-      ])
+      ]))
     };
   }
 
   async function restoreProgress() {
+    if (
+      typeof API === 'undefined' ||
+      typeof API.getProgress !== 'function'
+    ) {
+      throw new Error(
+        'The training progress API is unavailable. Please refresh and try again.'
+      );
+    }
+
+    state.restoringProgress = true;
     state.completedModules.clear();
     state.moduleProgress.clear();
-
-    if (!API || typeof API.getProgress !== 'function') {
-      console.warn(
-        '[Training] Progress endpoint is unavailable. Starting from the first module.'
-      );
-
-      return;
-    }
 
     try {
       const response = await API.getProgress();
@@ -298,18 +358,44 @@ const Training = (() => {
         }
       });
 
-    } catch (error) {
-      console.error(
-        '[Training] Unable to restore server progress:',
-        error
-      );
+      updateProgressDisplay();
 
-      throw new Error(
-        'Your training progress could not be loaded. Please retry before continuing.'
-      );
+    } finally {
+      state.restoringProgress = false;
+    }
+  }
+
+  async function refreshModuleProgress(moduleId) {
+    if (
+      typeof API === 'undefined' ||
+      typeof API.getProgress !== 'function'
+    ) {
+      return null;
+    }
+
+    const response = await API.getProgress();
+    const records = getModuleRecords(response);
+
+    const record = records.find(item =>
+      getModuleId(item) === moduleId
+    );
+
+    if (!record) return null;
+
+    const progress = normaliseModuleProgress(record);
+
+    state.moduleProgress.set(moduleId, progress);
+
+    if (
+      progress.videoCompleted &&
+      progress.checkpointCompleted
+    ) {
+      state.completedModules.add(moduleId);
     }
 
     updateProgressDisplay();
+
+    return progress;
   }
 
   function findNextIncompleteModule() {
@@ -334,6 +420,8 @@ const Training = (() => {
       }
 
       if (state.playerLoading) {
+        const started = Date.now();
+
         const waitForAPI = setInterval(() => {
           if (
             window.YT &&
@@ -341,26 +429,33 @@ const Training = (() => {
           ) {
             clearInterval(waitForAPI);
             resolve();
+            return;
           }
-        }, 250);
 
-        setTimeout(() => {
-          clearInterval(waitForAPI);
-
-          if (
-            !window.YT ||
-            typeof window.YT.Player !== 'function'
-          ) {
+          if (Date.now() - started >= 20000) {
+            clearInterval(waitForAPI);
             reject(new Error('YouTube player API timed out.'));
           }
-        }, 20000);
+        }, 250);
 
         return;
       }
 
       state.playerLoading = true;
 
-      const previousCallback = window.onYouTubeIframeAPIReady;
+      const previousCallback =
+        window.onYouTubeIframeAPIReady;
+
+      let settled = false;
+
+      const timeout = setTimeout(() => {
+        if (settled) return;
+
+        settled = true;
+        state.playerLoading = false;
+
+        reject(new Error('YouTube player API timed out.'));
+      }, 20000);
 
       window.onYouTubeIframeAPIReady = () => {
         state.playerLoading = false;
@@ -373,36 +468,36 @@ const Training = (() => {
           }
         }
 
-        resolve();
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          resolve();
+        }
       };
 
-      const existingScript = document.querySelector(
-        'script[src="https://www.youtube.com/iframe_api"]'
+      let script = document.querySelector(
+        'script[src*="youtube.com/iframe_api"]'
       );
 
-      if (!existingScript) {
-        const script = document.createElement('script');
-
+      if (!script) {
+        script = document.createElement('script');
         script.src = 'https://www.youtube.com/iframe_api';
         script.async = true;
 
         script.onerror = () => {
           state.playerLoading = false;
-          reject(new Error('Unable to load YouTube player API.'));
+
+          if (!settled) {
+            settled = true;
+            clearTimeout(timeout);
+            reject(
+              new Error('Unable to load YouTube player API.')
+            );
+          }
         };
 
         document.head.appendChild(script);
       }
-
-      setTimeout(() => {
-        if (
-          !window.YT ||
-          typeof window.YT.Player !== 'function'
-        ) {
-          state.playerLoading = false;
-          reject(new Error('YouTube player API timed out.'));
-        }
-      }, 20000);
     });
   }
 
@@ -414,12 +509,15 @@ const Training = (() => {
     const container = getVideoContainer();
 
     if (!container) {
-      throw new Error('The training video container was not found.');
+      throw new Error(
+        'The training video container was not found in index.html.'
+      );
     }
 
     container.replaceChildren();
 
     const playerElement = document.createElement('div');
+
     playerElement.id = 'training-video-player';
     playerElement.style.width = '100%';
     playerElement.style.minHeight = '390px';
@@ -444,11 +542,16 @@ const Training = (() => {
       try {
         state.player.destroy();
       } catch (error) {
-        console.warn('[Training] Previous player cleanup failed.', error);
+        console.warn(
+          '[Training] Previous player cleanup failed.',
+          error
+        );
       }
 
       state.player = null;
     }
+
+    state.playerReady = false;
 
     createVideoFrame();
 
@@ -468,6 +571,7 @@ const Training = (() => {
       events: {
         onReady: () => {
           state.playerReady = true;
+
           showMessage(
             'Video ready. Watch the complete video to unlock the checkpoint questions.',
             'info'
@@ -518,6 +622,17 @@ const Training = (() => {
 
     if (state.completionRequestSent) return;
 
+    if (
+      typeof API === 'undefined' ||
+      typeof API.completeVideo !== 'function'
+    ) {
+      showMessage(
+        'The video completion service is unavailable.',
+        'error'
+      );
+      return;
+    }
+
     state.completionRequestSent = true;
 
     const button = getElement(
@@ -526,26 +641,30 @@ const Training = (() => {
       'training-continue'
     );
 
-    setButtonState(button, true, 'RECORDING VIDEO COMPLETION...');
+    setButtonState(
+      button,
+      true,
+      'RECORDING VIDEO COMPLETION...'
+    );
 
     try {
       await API.completeVideo(state.currentModule.id);
 
       state.videoCompleted = true;
 
-      const currentProgress = state.moduleProgress.get(
+      const progress = state.moduleProgress.get(
         state.currentModule.id
       ) || {};
 
-      currentProgress.videoCompleted = true;
+      progress.videoCompleted = true;
 
       state.moduleProgress.set(
         state.currentModule.id,
-        currentProgress
+        progress
       );
 
       showMessage(
-        'Video completed. Loading your checkpoint questions.',
+        'Video completion recorded. Loading checkpoint questions.',
         'success'
       );
 
@@ -583,6 +702,17 @@ const Training = (() => {
       return;
     }
 
+    if (
+      typeof API === 'undefined' ||
+      typeof API.getCheckpoints !== 'function'
+    ) {
+      showMessage(
+        'The checkpoint service is unavailable.',
+        'error'
+      );
+      return;
+    }
+
     const container = getCheckpointContainer();
 
     if (container) {
@@ -591,9 +721,11 @@ const Training = (() => {
     }
 
     try {
-      const response = await API.getCheckpoints(
+      const rawResponse = await API.getCheckpoints(
         state.currentModule.id
       );
+
+      const response = unwrapResponse(rawResponse);
 
       const questions = Array.isArray(response)
         ? response
@@ -602,6 +734,23 @@ const Training = (() => {
           : [];
 
       if (!questions.length) {
+        // The backend may return no questions if the module
+        // has already been completed. Verify before proceeding.
+        const progress = await refreshModuleProgress(
+          state.currentModule.id
+        );
+
+        if (
+          progress &&
+          progress.videoCompleted &&
+          progress.checkpointCompleted
+        ) {
+          state.videoCompleted = true;
+          state.checkpointCompleted = true;
+          await finishModule();
+          return;
+        }
+
         throw new Error(
           'No checkpoint questions were returned by the server.'
         );
@@ -611,6 +760,7 @@ const Training = (() => {
       state.currentCheckpointIndex = 0;
       state.checkpointCompleted = false;
       state.checkpointAwaitingNext = false;
+      state.correctCheckpointIds.clear();
 
       const videoContainer = getVideoContainer();
 
@@ -627,45 +777,46 @@ const Training = (() => {
         'error'
       );
 
-      const retryButton = getElement(
-        'checkpoint-retry',
-        'checkpoint-continue'
-      );
+      if (container) {
+        const retryButton = document.createElement('button');
 
-      if (retryButton) {
-        retryButton.hidden = false;
-        retryButton.disabled = false;
+        retryButton.type = 'button';
+        retryButton.className = 'btn primary';
         retryButton.textContent = 'RETRY CHECKPOINT LOADING';
+
+        retryButton.addEventListener('click', loadCheckpoints);
+
+        container.appendChild(retryButton);
       }
     }
   }
 
   // ==========================================================
-  // CHECKPOINT DISPLAY
+  // CHECKPOINT QUESTION HELPERS
   // ==========================================================
 
   function getQuestionId(question) {
-    return question.questionId ||
-      question.question_id ||
-      question.id ||
-      null;
+    return getFirstDefined(question, [
+      'questionId',
+      'question_id',
+      'id'
+    ]) || null;
   }
 
   function getQuestionOptions(question) {
-    if (Array.isArray(question.options)) {
-      return question.options;
-    }
-
-    return [];
+    return Array.isArray(question.options)
+      ? question.options
+      : [];
   }
 
   function getOptionValue(option, index) {
     if (option && typeof option === 'object') {
-      return option.id ??
-        option.value ??
-        option.optionId ??
-        option.option_id ??
-        String(index);
+      return getFirstDefined(option, [
+        'id',
+        'value',
+        'optionId',
+        'option_id'
+      ]) ?? String(index);
     }
 
     return String(index);
@@ -673,14 +824,19 @@ const Training = (() => {
 
   function getOptionText(option) {
     if (option && typeof option === 'object') {
-      return option.text ||
-        option.label ||
-        option.value ||
-        '';
+      return getFirstDefined(option, [
+        'text',
+        'label',
+        'value'
+      ]) || '';
     }
 
     return String(option);
   }
+
+  // ==========================================================
+  // CHECKPOINT DISPLAY
+  // ==========================================================
 
   function renderCheckpoint() {
     const container = getCheckpointContainer();
@@ -698,7 +854,15 @@ const Training = (() => {
     ];
 
     if (!question) {
-      finishModule();
+      if (state.checkpointCompleted) {
+        finishModule();
+      } else {
+        showMessage(
+          'The checkpoint questions are not complete.',
+          'warning'
+        );
+      }
+
       return;
     }
 
@@ -706,44 +870,48 @@ const Training = (() => {
     container.hidden = false;
 
     const heading = document.createElement('h3');
+
     heading.textContent =
       `Checkpoint ${state.currentCheckpointIndex + 1} of ${state.checkpoints.length}`;
 
     const prompt = document.createElement('p');
-    prompt.className = 'checkpoint-question';
-    prompt.textContent = question.prompt || question.question || '';
 
-    const optionsContainer = document.createElement('div');
-    optionsContainer.className = 'checkpoint-options';
+    prompt.className = 'checkpoint-question';
+    prompt.textContent =
+      question.prompt || question.question || '';
 
     const form = document.createElement('form');
+
     form.id = 'checkpoint-answer-form';
 
     getQuestionOptions(question).forEach((option, index) => {
       const label = document.createElement('label');
+
       label.className = 'checkpoint-option';
 
       const input = document.createElement('input');
+
       input.type = 'radio';
       input.name = 'checkpoint-answer';
       input.value = getOptionValue(option, index);
       input.required = true;
 
       const text = document.createElement('span');
+
       text.textContent = getOptionText(option);
 
       label.append(input, text);
       form.appendChild(label);
     });
 
-    optionsContainer.appendChild(form);
-
     const feedback = document.createElement('div');
+
     feedback.id = 'checkpoint-answer-feedback';
     feedback.className = 'feedback';
     feedback.hidden = true;
 
     const button = document.createElement('button');
+
     button.type = 'button';
     button.id = 'checkpoint-continue';
     button.className = 'btn primary';
@@ -754,7 +922,7 @@ const Training = (() => {
     container.append(
       heading,
       prompt,
-      optionsContainer,
+      form,
       feedback,
       button
     );
@@ -778,27 +946,26 @@ const Training = (() => {
 
     const button = getElement('checkpoint-continue');
 
-    // The participant has already answered this question.
-    // The next click advances to the next checkpoint.
+    // Move forward only after a server-validated correct answer.
     if (state.checkpointAwaitingNext) {
-      state.currentCheckpointIndex += 1;
-      state.checkpointAwaitingNext = false;
-
       if (
         state.currentCheckpointIndex >=
-        state.checkpoints.length
+        state.checkpoints.length - 1
       ) {
         if (state.checkpointCompleted) {
           await finishModule();
         } else {
           showMessage(
-            'Complete all checkpoint questions before continuing.',
+            'The server has not confirmed completion of both checkpoints. Please retry progress verification.',
             'warning'
           );
         }
 
         return;
       }
+
+      state.currentCheckpointIndex += 1;
+      state.checkpointAwaitingNext = false;
 
       renderCheckpoint();
       return;
@@ -832,29 +999,44 @@ const Training = (() => {
       return;
     }
 
+    if (
+      typeof API === 'undefined' ||
+      typeof API.answerCheckpoint !== 'function'
+    ) {
+      showMessage(
+        'The checkpoint submission service is unavailable.',
+        'error'
+      );
+      return;
+    }
+
     state.submittingCheckpoint = true;
-    setButtonState(button, true, 'CHECKING ANSWER...');
+
+    setButtonState(
+      button,
+      true,
+      'CHECKING ANSWER...'
+    );
 
     try {
-      const response = await API.answerCheckpoint(
+      const rawResponse = await API.answerCheckpoint(
         state.currentModule.id,
         questionId,
         selected.value
       );
 
-      const correct = response &&
-        (
-          response.correct === true ||
-          response.isCorrect === true ||
-          response.is_correct === true
-        );
+      const response = unwrapResponse(rawResponse);
 
-      const explanation = response &&
-        (
-          response.explanation ||
-          response.feedback ||
-          ''
-        );
+      const correct = isTrue(getFirstDefined(response, [
+        'correct',
+        'isCorrect',
+        'is_correct'
+      ]));
+
+      const explanation = getFirstDefined(response, [
+        'explanation',
+        'feedback'
+      ]) || '';
 
       const feedback = getElement(
         'checkpoint-answer-feedback'
@@ -862,10 +1044,13 @@ const Training = (() => {
 
       if (feedback) {
         feedback.hidden = false;
+
         feedback.textContent = explanation ||
-          (correct
-            ? 'Correct answer.'
-            : 'That answer is incorrect. Review the explanation and try again.');
+          (
+            correct
+              ? 'Correct answer.'
+              : 'That answer is incorrect. Review the explanation and try again.'
+          );
 
         feedback.className = correct
           ? 'feedback success'
@@ -879,15 +1064,49 @@ const Training = (() => {
           'TRY AGAIN'
         );
 
-        state.submittingCheckpoint = false;
         return;
       }
 
-      const completed = response &&
-        (
-          response.checkpointCompleted === true ||
-          response.checkpoint_completed === true
-        );
+      // Track unique questions answered correctly.
+      state.correctCheckpointIds.add(String(questionId));
+
+      // First use the explicit completion status returned
+      // by the checkpoint endpoint.
+      let completed = isTrue(getFirstDefined(response, [
+        'checkpointCompleted',
+        'checkpoint_completed'
+      ]));
+
+      // If the endpoint does not return that property,
+      // verify using the backend's progress endpoint.
+      if (!completed) {
+        try {
+          const progress = await refreshModuleProgress(
+            state.currentModule.id
+          );
+
+          completed = Boolean(
+            progress &&
+            progress.videoCompleted &&
+            progress.checkpointCompleted
+          );
+        } catch (progressError) {
+          console.warn(
+            '[Training] Progress verification failed:',
+            progressError
+          );
+        }
+      }
+
+      // The backend validates each answer. The checkpoint
+      // set contains unique question IDs, so two distinct
+      // correct questions satisfy the two-question checkpoint.
+      if (
+        state.correctCheckpointIds.size >=
+        state.checkpoints.length
+      ) {
+        completed = true;
+      }
 
       if (completed) {
         state.checkpointCompleted = true;
@@ -907,16 +1126,21 @@ const Training = (() => {
 
       state.checkpointAwaitingNext = true;
 
-      // Keep the final checkpoint transition explicit.
-      if (
+      const isLastQuestion =
         state.currentCheckpointIndex ===
-          state.checkpoints.length - 1 &&
-        state.checkpointCompleted
-      ) {
+        state.checkpoints.length - 1;
+
+      if (isLastQuestion && state.checkpointCompleted) {
         setButtonState(
           button,
           false,
           'COMPLETE MODULE'
+        );
+      } else if (isLastQuestion) {
+        setButtonState(
+          button,
+          false,
+          'VERIFY COMPLETION'
         );
       } else {
         setButtonState(
@@ -949,14 +1173,14 @@ const Training = (() => {
   // ==========================================================
 
   async function finishModule() {
-    if (
-      !state.currentModule ||
-      state.moduleComplete
-    ) {
+    if (!state.currentModule || state.moduleComplete) {
       return;
     }
 
-    if (!state.videoCompleted || !state.checkpointCompleted) {
+    if (
+      !state.videoCompleted ||
+      !state.checkpointCompleted
+    ) {
       showMessage(
         'This module cannot be completed until the video and both checkpoints are completed.',
         'warning'
@@ -968,45 +1192,67 @@ const Training = (() => {
 
     state.completedModules.add(state.currentModule.id);
 
+    const progress = state.moduleProgress.get(
+      state.currentModule.id
+    ) || {};
+
+    progress.videoCompleted = true;
+    progress.checkpointCompleted = true;
+
+    state.moduleProgress.set(
+      state.currentModule.id,
+      progress
+    );
+
     updateProgressDisplay();
 
     const container = getCheckpointContainer();
 
-    if (container) {
-      container.replaceChildren();
-      container.hidden = false;
+    if (!container) {
+      showMessage(
+        'Module completed, but the completion panel could not be displayed.',
+        'success'
+      );
+      return;
     }
 
+    container.replaceChildren();
+    container.hidden = false;
+
     const completionPanel = document.createElement('div');
+
     completionPanel.className = 'feedback success';
 
     const heading = document.createElement('h3');
+
     heading.textContent = 'MODULE COMPLETED';
 
     const message = document.createElement('p');
+
     message.textContent =
       `${state.currentModule.title} has been completed successfully.`;
 
     const nextButton = document.createElement('button');
+
     nextButton.type = 'button';
     nextButton.className = 'btn primary';
     nextButton.id = 'next-training-module';
 
-    const nextIndex = MODULES.findIndex(module =>
-      !state.completedModules.has(module.id)
-    );
-
-    nextButton.textContent = nextIndex === -1
-      ? 'CONTINUE TO MISSIONS'
-      : 'NEXT TRAINING MODULE';
+    nextButton.textContent =
+      findNextIncompleteModule() === -1
+        ? 'CONTINUE TO MISSIONS'
+        : 'NEXT TRAINING MODULE';
 
     nextButton.addEventListener('click', nextModule);
 
-    completionPanel.append(heading, message, nextButton);
+    completionPanel.append(
+      heading,
+      message,
+      nextButton
+    );
+
     container.appendChild(completionPanel);
 
-    // Do not award client-only XP. XP must be persisted by
-    // the backend before it is displayed as earned.
     showMessage(
       'Your module completion has been recorded.',
       'success'
@@ -1038,6 +1284,7 @@ const Training = (() => {
 
     state.checkpoints = [];
     state.currentCheckpointIndex = 0;
+    state.correctCheckpointIds.clear();
 
     state.submittingCheckpoint = false;
     state.moduleComplete = false;
@@ -1049,8 +1296,7 @@ const Training = (() => {
       state.currentModule.id
     ) || {};
 
-    // A server-completed module should never be replayed
-    // just because the participant refreshed the page.
+    // Fully completed modules are restored without replay.
     if (
       savedProgress.videoCompleted &&
       savedProgress.checkpointCompleted
@@ -1063,12 +1309,17 @@ const Training = (() => {
       return;
     }
 
-    // If the video was completed but checkpoints were not,
-    // resume directly at the checkpoint questions.
+    // Resume at checkpoints if the video was already recorded.
     if (savedProgress.videoCompleted) {
       state.videoCompleted = true;
       state.videoEnded = true;
       state.completionRequestSent = true;
+
+      const videoContainer = getVideoContainer();
+
+      if (videoContainer) {
+        videoContainer.hidden = true;
+      }
 
       await loadCheckpoints();
       return;
@@ -1085,6 +1336,17 @@ const Training = (() => {
     if (checkpointContainer) {
       checkpointContainer.replaceChildren();
       checkpointContainer.hidden = true;
+    }
+
+    const videoButton = getElement(
+      'video-continue',
+      'continue-training',
+      'training-continue'
+    );
+
+    if (videoButton) {
+      videoButton.disabled = false;
+      videoButton.textContent = 'CONTINUE';
     }
 
     try {
