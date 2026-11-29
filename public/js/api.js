@@ -206,6 +206,10 @@ const API = (() => {
       return request(`${BASE_URL}/session`);
     },
 
+    endSession() {
+      return post(`${BASE_URL}/session/complete`, {});
+    },
+
     // -------------------------------------------------------
     // Assessments
     // -------------------------------------------------------
