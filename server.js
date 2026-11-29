@@ -740,6 +740,31 @@ app.get('/api/v2/session', requireSessionAccess, (req, res) => {
   });
 });
 
+app.post('/api/v2/session/complete', requireSessionAccess, async (req, res, next) => {
+  try {
+    const result = await pool.query(
+      `UPDATE hf_sessions
+       SET status='completed', completed_at=COALESCE(completed_at,NOW())
+       WHERE session_id=$1
+       RETURNING status, completed_at`,
+      [req.session.session_id]
+    );
+
+    if (result.rowCount !== 1) {
+      return res.status(404).json({ error:'The participant session could not be found.' });
+    }
+
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      sessionClosed:true,
+      status:result.rows[0].status,
+      completedAt:result.rows[0].completed_at
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // ============================================================
 // ASSESSMENT START
 // Question and option order are generated once and saved per attempt.
