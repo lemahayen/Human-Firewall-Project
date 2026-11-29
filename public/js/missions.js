@@ -415,8 +415,7 @@ const Missions = (() => {
     try {
       const result = await API.submitMission(missionId(state.activeMission), payload);
       if (!result || typeof result.completed !== 'boolean' ||
-          !Number.isFinite(Number(result.score)) ||
-          !Number.isFinite(Number(result.total)) ||
+          !Number.isInteger(Number(result.attemptNumber)) ||
           !Array.isArray(result.feedback)) {
         throw new Error('The server returned an invalid mission result.');
       }
@@ -445,30 +444,19 @@ const Missions = (() => {
   function renderResult(result, mission) {
     const container = getContainer();
     container.replaceChildren();
-    const score = Number(result.score);
-    const total = Number(result.total);
-    const percentage = Number(result.percentage ?? (total ? score / total * 100 : 0));
     const passed = result.completed === true;
     const panel = el('div', 'panel mission-result');
     panel.append(
-      el('div', 'eyebrow', passed ? 'MISSION DEBRIEF' : 'MISSION RETRY // AFTER-ACTION REVIEW'),
-      el('h2', '', passed ? 'MISSION COMPLETED' : 'MISSION NOT YET COMPLETE'),
+      el('div', 'eyebrow', passed ? 'MISSION DEBRIEF' : 'LEARNING REVIEW'),
+      el('h2', '', passed ? 'MISSION COMPLETED' : 'KEEP LEARNING'),
       el('p', '', mission.title),
       el('p', 'mission-description', passed
-        ? 'All decisions were correct. The mission has been recorded as successfully completed.'
-        : 'Review each mistake and its consequence below. Correct your decisions and submit the mission again. You may retry until every decision is correct.')
+        ? 'You have completed the activity. Review the feedback to reinforce the security decisions demonstrated.'
+        : 'This activity is for practice and learning, not for a grade. Review the feedback, understand the consequences and try again. You can retry until you complete the activity.')
     );
 
-    const stats = el('div', 'stats-grid');
-    const scoreBox = el('div', 'stat-box');
-    scoreBox.append(el('h3', '', `${score} / ${total}`), el('p', '', 'Correct decisions'));
-    const percentBox = el('div', 'stat-box');
-    percentBox.append(el('h3', '', `${Math.round(percentage)}%`), el('p', '', 'Mission accuracy'));
-    stats.append(scoreBox, percentBox);
-    panel.appendChild(stats);
-
     const mistakes = (result.feedback || []).filter(item => item.correct !== true);
-    panel.appendChild(el('h3', '', passed ? 'SUCCESSFUL ACTION REVIEW' : `MISTAKES IDENTIFIED // ${mistakes.length}`));
+    panel.appendChild(el('h3', '', passed ? 'LEARNING DEBRIEF' : 'REVIEW THESE DECISIONS'));
 
     (result.feedback || []).forEach(item => {
       const correct = item.correct === true;
@@ -476,29 +464,31 @@ const Missions = (() => {
       const title = item.title || item.stepId || item.findingId || item.itemId || 'Mission decision';
       card.append(
         el('strong', '', title),
-        el('p', '', item.explanation || (correct ? 'Correct decision.' : 'This decision needs correction.'))
+        el('p', '', item.explanation || (correct ? 'Good decision.' : 'Review this decision.'))
       );
 
       if (!correct) {
         card.append(
-          el('p', 'mission-mistake', `YOUR MISTAKE: ${item.mistake || 'This decision was incorrect.'}`),
-          el('p', 'mission-consequence', `POTENTIAL CONSEQUENCE: ${item.consequence || 'This could expose the organisation or delay its response.'}`)
+          el('p', 'mission-mistake', `YOUR DECISION: ${item.mistake || 'This decision needs review.'}`),
+          el('p', 'mission-consequence', `WHY IT MATTERS: ${item.consequence || 'This could expose the organisation or delay its response.'}`)
         );
       } else {
-        card.append(el('p', 'mission-correct-note', 'CORRECT DECISION'));
+        card.append(el('p', 'mission-correct-note', 'YOU IDENTIFIED THIS CORRECTLY'));
       }
       panel.appendChild(card);
     });
 
     if (passed) {
+      panel.append(
+        el('p', 'mission-progress', 'Your activity is complete. Your practice attempts are recorded separately from your formal assessment scores.')
+      );
       panel.appendChild(button('RETURN TO MISSIONS', 'btn primary', () => {
         state.activeMission = null;
         renderOverview();
       }));
     } else {
-      panel.appendChild(button('RETRY MISSION', 'btn primary', () => {
+      panel.appendChild(button('TRY AGAIN', 'btn primary', () => {
         if (state.loading) return;
-        const id = missionId(mission);
         state.activeMission = mission;
         state.sequence = Array.isArray(mission.steps) ? [...mission.steps] : [];
         state.selectedItemId = null;
