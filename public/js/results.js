@@ -1,3 +1,8 @@
+/*
+ * HUMAN FIREWALL - CyT-AL3
+ * Participant results controller.
+ * The overall leaderboard is displayed separately in leaderboard.html.
+ */
 'use strict';
 
 const Results = (() => {
@@ -10,37 +15,112 @@ const Results = (() => {
     if (!element) return;
     element.textContent = message;
     element.className = 'feedback warning';
-    element.hidden = false;
+    element.classList.remove('hidden');
   }
 
-  function renderScore(assessments) {
-    const target = $('result-final-score');
-    if (!target) return;
+  function assessmentFor(assessments, type) {
+    if (!Array.isArray(assessments)) return null;
+    const records = assessments.filter(record =>
+      (record.assessment_type || record.assessmentType) === type &&
+      record.status === 'completed'
+    );
+    return records.length ? records[records.length - 1] : null;
+  }
 
-    const records = Array.isArray(assessments)
-      ? assessments.filter(item =>
-          (item.assessment_type || item.assessmentType) === 'final' &&
-          item.status === 'completed')
-      : [];
-    const record = records.length ? records[records.length - 1] : null;
-
-    if (!record) {
-      target.textContent = 'Not available';
-      showMessage('The completed final assessment score could not be retrieved. Please contact the project administrator.');
-      return;
-    }
-
+  function percentage(record) {
+    if (!record) return null;
+    const value = Number(record.percentage);
+    if (Number.isFinite(value)) return value;
     const score = Number(record.score);
     const total = Number(record.question_count ?? record.total);
-    const percentage = Number(record.percentage);
+    return Number.isFinite(score) && Number.isFinite(total) && total > 0
+      ? (score / total) * 100 : null;
+  }
 
-    if (!Number.isFinite(score) || !Number.isFinite(total) || total <= 0) {
-      target.textContent = 'Not available';
-      showMessage('The server returned an invalid final assessment score.');
+  function scoreText(record) {
+    if (!record) return 'Not available';
+    const score = Number(record.score);
+    const total = Number(record.question_count ?? record.total);
+    const pct = percentage(record);
+    if (!Number.isFinite(score) || !Number.isFinite(total) || total <= 0) return 'Not available';
+    return `${score} / ${total}${pct !== null ? ` (${Math.round(pct)}%)` : ''}`;
+  }
+
+  function setText(id, value) {
+    const element = $(id);
+    if (element) element.textContent = value;
+  }
+
+  function renderImprovement(pre, post) {
+    const before = percentage(pre);
+    const after = percentage(post);
+    if (before === null || after === null) {
+      setText('result-improvement', 'Improvement data is not available.');
+      return;
+    }
+    const difference = after - before;
+    if (difference > 0) {
+      setText('result-improvement', `Your score improved by ${difference.toFixed(1)} percentage points, from ${before.toFixed(1)}% to ${after.toFixed(1)}%.`);
+    } else if (difference < 0) {
+      setText('result-improvement', `Your score changed by ${Math.abs(difference).toFixed(1)} percentage points, from ${before.toFixed(1)}% to ${after.toFixed(1)}%.`);
+    } else {
+      setText('result-improvement', `Your score remained at ${after.toFixed(1)}% across both assessments.`);
+    }
+  }
+
+  function renderRank(record) {
+    if (!record) {
+      setText('result-rank', 'Not available');
+      setText('result-description', 'Your final assessment rank could not be retrieved.');
+      return;
+    }
+    const rank = record.rank_title || record.rankTitle || 'Rank unavailable';
+    const pct = percentage(record);
+    setText('result-rank', rank);
+    setText('result-description', pct === null
+      ? 'Your rank is based on your final assessment result.'
+      : `Final assessment result: ${Math.round(pct)}%. Your rank is calculated using the programme assessment bands.`);
+  }
+
+  function renderTopics(record) {
+    const target = $('result-topic-breakdown');
+    if (!target) return;
+    const breakdown = record && (record.topicBreakdown || record.topic_breakdown);
+    if (!breakdown || typeof breakdown !== 'object' || !Object.keys(breakdown).length) {
+      target.textContent = 'Topic performance is not available for this assessment.';
       return;
     }
 
-    target.textContent = `${score} / ${total}${Number.isFinite(percentage) ? ` (${Math.round(percentage)}%)` : ''}`;
+    const list = document.createElement('div');
+    list.className = 'topic-results';
+    Object.entries(breakdown).forEach(([topic, result]) => {
+      const correct = Number(result && result.correct);
+      const total = Number(result && result.total);
+      if (!Number.isFinite(correct) || !Number.isFinite(total) || total <= 0) return;
+      const item = document.createElement('div');
+      item.className = 'progressline';
+      const label = document.createElement('span');
+      label.textContent = topic.replace(/[_-]+/g, ' ').replace(/\b\w/g, char => char.toUpperCase());
+      const score = document.createElement('strong');
+      score.textContent = `${correct} / ${total}`;
+      item.append(label, score);
+      list.appendChild(item);
+    });
+    target.replaceChildren(list);
+    if (!list.children.length) target.textContent = 'Topic performance is not available for this assessment.';
+  }
+
+  function render(assessments) {
+    const pre = assessmentFor(assessments, 'pre');
+    const post = assessmentFor(assessments, 'post');
+    const finalRecord = assessmentFor(assessments, 'final');
+    setText('result-pre-score', scoreText(pre));
+    setText('result-post-score', scoreText(post));
+    setText('result-final-score', scoreText(finalRecord));
+    renderImprovement(pre, post);
+    renderRank(finalRecord);
+    renderTopics(finalRecord);
+    if (!finalRecord) showMessage('Your final assessment result could not be retrieved. Please contact the project administrator.');
   }
 
   async function initialise() {
@@ -51,9 +131,9 @@ const Results = (() => {
       if (!progress || !Array.isArray(progress.assessments)) {
         throw new Error('The server returned an unexpected assessment response.');
       }
-      renderScore(progress.assessments);
+      render(progress.assessments);
     } catch (error) {
-      showMessage(error.message || 'Unable to retrieve your final assessment score.');
+      showMessage(error.message || 'Unable to retrieve your assessment results.');
     } finally {
       loading = false;
     }
@@ -74,11 +154,8 @@ const Results = (() => {
     if (isResultsVisible()) initialise();
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', bindEvents);
-  } else {
-    bindEvents();
-  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindEvents);
+  else bindEvents();
 
   return { initialise, bindEvents };
 })();
