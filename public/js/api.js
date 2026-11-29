@@ -271,13 +271,6 @@ const API = (() => {
       return request(`${BASE_URL}/progress`);
     },
 
-    // -------------------------------------------------------
-    // Leaderboard
-    // -------------------------------------------------------
-
-    getLeaderboard() {
-      return request('/api/leaderboard', {}, false);
-    }
   };
 })();
 
