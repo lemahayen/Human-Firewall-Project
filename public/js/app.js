@@ -45,8 +45,6 @@ const App = (() => {
 
     missionResults: [],
 
-    gameXP: 0,
-
     completedMissions: [],
 
     currentModuleIndex: 0
@@ -1177,31 +1175,6 @@ const App = (() => {
   }
 
   // ==========================================================
-  // GAME XP
-  // ==========================================================
-
-  function addGameXP() {
-
-    /*
-     * XP is not awarded locally.
-     *
-     * A permanent XP system requires backend persistence.
-     * This compatibility method deliberately does not increase
-     * the displayed XP value.
-     */
-
-    state.gameXP = 0;
-
-    const xpElement = $('game-xp');
-
-    if (xpElement) {
-      xpElement.textContent = '0';
-    }
-
-    return state.gameXP;
-  }
-
-  // ==========================================================
   // MISSION COMPLETION TRACKING
   // ==========================================================
 
@@ -1240,42 +1213,6 @@ const App = (() => {
     });
 
     return true;
-  }
-
-  // ==========================================================
-  // LOGOUT
-  // ==========================================================
-
-  function logout() {
-
-    const confirmed = window.confirm(
-      'Are you sure you want to leave this session? Your completed records will remain stored.'
-    );
-
-    if (!confirmed) return;
-
-    API.clearSession();
-
-    state.currentScreen = 'registration';
-
-    state.participantCode = null;
-    state.participant = null;
-    state.session = null;
-    state.progress = null;
-    state.startedAt = null;
-
-    state.assessmentResults = {
-      pre: null,
-      post: null,
-      final: null
-    };
-
-    state.missionResults = [];
-    state.gameXP = 0;
-    state.completedMissions = [];
-    state.currentModuleIndex = 0;
-
-    window.location.reload();
   }
 
   // ==========================================================
@@ -1335,12 +1272,7 @@ const App = (() => {
       'Finalquiz'
     );
 
-    bindClickEvent(
-      'logout-button',
-      logout,
-      'Logout'
-    );
-  }
+}
 
   // ==========================================================
   // APPLICATION INITIALISATION
@@ -1438,11 +1370,7 @@ const App = (() => {
 
     showResults,
 
-    addGameXP,
-
     markMissionCompleted,
-
-    logout,
 
     bindEvents,
 
