@@ -526,6 +526,24 @@ const Training = (() => {
     }
 
     updateModuleProgressDisplay();
+    updateCurrentModuleStatus();
+  }
+
+  function updateCurrentModuleStatus() {
+    const progress = $('training-current-progress');
+    if (!progress) return;
+
+    const passed = state.checkpoints.filter(question =>
+      normaliseBoolean(
+        question.correctlyAnswered ??
+        question.correctly_answered ??
+        question.isCompleted ??
+        question.is_completed
+      )
+    ).length;
+
+    progress.textContent =
+      `${state.videoCompleted ? 'VIDEO COMPLETED' : 'VIDEO NOT COMPLETE'} · ${passed} / ${REQUIRED_CHECKPOINTS} CHECKPOINTS PASSED`;
   }
 
   // ==========================================================
@@ -844,6 +862,7 @@ const Training = (() => {
       }
 
       state.videoCompleted = true;
+      updateCurrentModuleStatus();
 
       const retryButton = $('training-video-retry');
       if (retryButton) hideElement(retryButton);
@@ -1119,6 +1138,7 @@ const Training = (() => {
     questionContainer.textContent =
       getQuestionPrompt(question);
 
+    updateCurrentModuleStatus();
     optionsContainer.replaceChildren();
 
     const form = document.createElement('form');
@@ -1322,6 +1342,12 @@ const Training = (() => {
       }
 
       // Correctness is accepted only from the backend.
+      state.checkpoints[state.currentCheckpointIndex] = {
+        ...state.checkpoints[state.currentCheckpointIndex],
+        correctlyAnswered:true
+      };
+      updateCurrentModuleStatus();
+
       showCheckpointFeedback(
         explanation
           ? `Correct. ${explanation}`
