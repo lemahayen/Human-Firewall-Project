@@ -1,4 +1,3 @@
-
 /*
  * ============================================================
  * HUMAN FIREWALL
@@ -6,12 +5,12 @@
  *
  * Responsibilities:
  * - Participant registration and consent
+ * - Participant name and leaderboard privacy settings
  * - Session management
  * - Screen navigation
  * - Assessment and training integration
  * - Mission and results integration
  * - Game XP tracking
- *
  * ============================================================
  */
 
@@ -27,6 +26,7 @@ const App = (() => {
     currentScreen: 'registration',
 
     participantCode: null,
+    participant: null,
     session: null,
     progress: null,
 
@@ -79,20 +79,14 @@ const App = (() => {
   function showScreen(screenName) {
 
     if (!screens.includes(screenName)) {
-      console.error(
-        `Unknown application screen: ${screenName}`
-      );
-
+      console.error(`Unknown application screen: ${screenName}`);
       return;
     }
 
     const target = $(`screen-${screenName}`);
 
     if (!target) {
-      console.error(
-        `Screen element not found: screen-${screenName}`
-      );
-
+      console.error(`Screen element not found: screen-${screenName}`);
       return;
     }
 
@@ -129,19 +123,15 @@ const App = (() => {
 
     if (progressElement) {
 
-      const currentIndex =
-        screens.indexOf(state.currentScreen);
+      const currentIndex = screens.indexOf(state.currentScreen);
 
       const percentage = Math.max(
         0,
-        Math.round(
-          (currentIndex / (screens.length - 1)) * 100
-        )
+        Math.round((currentIndex / (screens.length - 1)) * 100)
       );
 
       progressElement.style.width = `${percentage}%`;
     }
-
   }
 
   // ==========================================================
@@ -162,9 +152,7 @@ const App = (() => {
     }
 
     target.textContent = message;
-
     target.className = `feedback ${type}`;
-
     target.classList.remove('hidden');
   }
 
@@ -176,18 +164,13 @@ const App = (() => {
       target.textContent = '';
       target.className = 'feedback hidden';
     }
-
   }
 
   // ==========================================================
   // BUTTON LOADING STATE
   // ==========================================================
 
-  function setButtonLoading(
-    button,
-    loading,
-    originalText = ''
-  ) {
+  function setButtonLoading(button, loading, originalText = '') {
 
     if (!button) return;
 
@@ -196,8 +179,7 @@ const App = (() => {
     if (loading) {
 
       if (!button.dataset.originalText) {
-        button.dataset.originalText =
-          button.textContent;
+        button.dataset.originalText = button.textContent;
       }
 
       button.textContent = 'PLEASE WAIT...';
@@ -208,9 +190,66 @@ const App = (() => {
         originalText ||
         button.dataset.originalText ||
         'CONTINUE';
+    }
+  }
 
+  // ==========================================================
+  // REGISTRATION FIELD VALIDATION
+  // ==========================================================
+
+  function getRegistrationDetails() {
+
+    const firstNameElement = $('participant-first-name');
+    const lastNameElement = $('participant-last-name');
+    const displayNameElement = $('participant-display-name');
+    const leaderboardElement = $('leaderboard-public');
+
+    if (
+      !firstNameElement ||
+      !lastNameElement ||
+      !displayNameElement ||
+      !leaderboardElement
+    ) {
+      throw new Error(
+        'The participant registration form is incomplete. Please check the registration fields.'
+      );
     }
 
+    const firstName = firstNameElement.value.trim();
+    const lastName = lastNameElement.value.trim();
+    const displayName = displayNameElement.value.trim();
+
+    if (!firstName) {
+      firstNameElement.focus();
+      throw new Error('Please enter your first name.');
+    }
+
+    if (!lastName) {
+      lastNameElement.focus();
+      throw new Error('Please enter your last name.');
+    }
+
+    if (firstName.length > 80) {
+      firstNameElement.focus();
+      throw new Error('First name must not exceed 80 characters.');
+    }
+
+    if (lastName.length > 80) {
+      lastNameElement.focus();
+      throw new Error('Last name must not exceed 80 characters.');
+    }
+
+    if (displayName.length > 80) {
+      displayNameElement.focus();
+      throw new Error('Display name must not exceed 80 characters.');
+    }
+
+    return {
+      firstName,
+      lastName,
+      displayName: displayName || `${firstName} ${lastName}`,
+      leaderboardPublic: leaderboardElement.checked
+    };
   }
 
   // ==========================================================
@@ -219,9 +258,7 @@ const App = (() => {
 
   async function register() {
 
-    if (registrationInProgress) {
-      return;
-    }
+    if (registrationInProgress) return;
 
     clearMessage();
 
@@ -229,12 +266,19 @@ const App = (() => {
     const button = $('register-button');
 
     if (!consent || !consent.checked) {
-
       showMessage(
         'Please read the participant information and provide consent before continuing.',
         'warning'
       );
+      return;
+    }
 
+    let participantDetails;
+
+    try {
+      participantDetails = getRegistrationDetails();
+    } catch (error) {
+      showMessage(error.message, 'warning');
       return;
     }
 
@@ -244,8 +288,13 @@ const App = (() => {
 
       setButtonLoading(button, true);
 
-      const registration =
-        await API.register(true);
+      const registration = await API.register({
+        consentAccepted: true,
+        firstName: participantDetails.firstName,
+        lastName: participantDetails.lastName,
+        displayName: participantDetails.displayName,
+        leaderboardPublic: participantDetails.leaderboardPublic
+      });
 
       if (
         !registration ||
@@ -257,11 +306,16 @@ const App = (() => {
         );
       }
 
-      state.participantCode =
-        registration.participantCode;
+      state.participantCode = registration.participantCode;
+
+      state.participant = {
+        firstName: participantDetails.firstName,
+        lastName: participantDetails.lastName,
+        displayName: participantDetails.displayName,
+        leaderboardPublic: participantDetails.leaderboardPublic
+      };
 
       state.session = registration;
-
       state.startedAt = Date.now();
 
       await refreshProgress();
@@ -269,8 +323,7 @@ const App = (() => {
       const codeElement = $('registration-code');
 
       if (codeElement) {
-        codeElement.textContent =
-          registration.participantCode;
+        codeElement.textContent = registration.participantCode;
       }
 
       showMessage(
@@ -305,11 +358,9 @@ const App = (() => {
       setButtonLoading(
         button,
         false,
-        'BEGIN MISSION'
+        'BEGIN MISSION >'
       );
-
     }
-
   }
 
   // ==========================================================
@@ -343,13 +394,17 @@ const App = (() => {
         !state.session ||
         !state.session.participantCode
       ) {
-        throw new Error(
-          'The server returned an invalid session.'
-        );
+        throw new Error('The server returned an invalid session.');
       }
 
-      state.participantCode =
-        state.session.participantCode;
+      state.participantCode = state.session.participantCode;
+
+      state.participant = {
+        firstName: state.session.firstName || '',
+        lastName: state.session.lastName || '',
+        displayName: state.session.displayName || '',
+        leaderboardPublic: state.session.leaderboardPublic !== false
+      };
 
       await refreshProgress();
 
@@ -361,12 +416,11 @@ const App = (() => {
 
       state.session = null;
       state.participantCode = null;
+      state.participant = null;
       state.progress = null;
 
       return false;
-
     }
-
   }
 
   // ==========================================================
@@ -385,9 +439,7 @@ const App = (() => {
         !window.Training ||
         typeof window.Training.initialise !== 'function'
       ) {
-        throw new Error(
-          'The training module could not be loaded.'
-        );
+        throw new Error('The training module could not be loaded.');
       }
 
       showScreen('training');
@@ -399,9 +451,7 @@ const App = (() => {
       showMessage(
         error.message || 'Unable to open the training module.'
       );
-
     }
-
   }
 
   // ==========================================================
@@ -435,9 +485,7 @@ const App = (() => {
       showMessage(
         error.message || 'Unable to open the missions.'
       );
-
     }
-
   }
 
   // ==========================================================
@@ -456,9 +504,7 @@ const App = (() => {
         !window.Assessments ||
         typeof window.Assessments.start !== 'function'
       ) {
-        throw new Error(
-          'The assessment module could not be loaded.'
-        );
+        throw new Error('The assessment module could not be loaded.');
       }
 
       showScreen('posttest');
@@ -470,9 +516,7 @@ const App = (() => {
       showMessage(
         error.message || 'Unable to start the post-assessment.'
       );
-
     }
-
   }
 
   // ==========================================================
@@ -491,9 +535,7 @@ const App = (() => {
         !window.Assessments ||
         typeof window.Assessments.start !== 'function'
       ) {
-        throw new Error(
-          'The assessment module could not be loaded.'
-        );
+        throw new Error('The assessment module could not be loaded.');
       }
 
       showScreen('finalquiz');
@@ -505,9 +547,7 @@ const App = (() => {
       showMessage(
         error.message || 'Unable to start the final assessment.'
       );
-
     }
-
   }
 
   // ==========================================================
@@ -521,7 +561,6 @@ const App = (() => {
         'The final assessment results could not be retrieved.',
         'error'
       );
-
       return;
     }
 
@@ -543,7 +582,6 @@ const App = (() => {
         showMessage(
           error.message || 'Unable to display the results.'
         );
-
       }
 
     } else {
@@ -552,9 +590,7 @@ const App = (() => {
         'Your final assessment has been recorded. The results display is not available yet.',
         'warning'
       );
-
     }
-
   }
 
   // ==========================================================
@@ -563,10 +599,7 @@ const App = (() => {
 
   function addGameXP(points) {
 
-    if (
-      !Number.isInteger(points) ||
-      points < 0
-    ) {
+    if (!Number.isInteger(points) || points < 0) {
       throw new Error('Invalid game XP value.');
     }
 
@@ -594,9 +627,7 @@ const App = (() => {
       throw new Error('Invalid mission identifier.');
     }
 
-    if (
-      state.completedMissions.includes(missionId)
-    ) {
+    if (state.completedMissions.includes(missionId)) {
       return false;
     }
 
@@ -627,6 +658,7 @@ const App = (() => {
     state.currentScreen = 'registration';
 
     state.participantCode = null;
+    state.participant = null;
     state.session = null;
     state.progress = null;
     state.startedAt = null;
@@ -638,26 +670,18 @@ const App = (() => {
     };
 
     state.missionResults = [];
-
     state.gameXP = 0;
-
     state.completedMissions = [];
-
     state.currentModuleIndex = 0;
 
     window.location.reload();
-
   }
 
   // ==========================================================
   // EVENT BINDING
   // ==========================================================
 
-  function bindClickEvent(
-    elementId,
-    callback,
-    bindingName
-  ) {
+  function bindClickEvent(elementId, callback, bindingName) {
 
     const element = $(elementId);
 
@@ -672,7 +696,6 @@ const App = (() => {
     element.addEventListener('click', callback);
 
     element.dataset[flag] = 'true';
-
   }
 
   function bindEvents() {
@@ -712,7 +735,6 @@ const App = (() => {
       logout,
       'Logout'
     );
-
   }
 
   // ==========================================================
@@ -721,9 +743,7 @@ const App = (() => {
 
   async function initialise() {
 
-    if (initialisationInProgress) {
-      return;
-    }
+    if (initialisationInProgress) return;
 
     initialisationInProgress = true;
 
@@ -731,8 +751,7 @@ const App = (() => {
 
     try {
 
-      const authenticated =
-        await validateSession();
+      const authenticated = await validateSession();
 
       if (authenticated) {
 
@@ -742,10 +761,6 @@ const App = (() => {
         );
 
         showScreen('pretest');
-
-        // Attempt to resume the pre-assessment.
-        // The backend remains responsible for deciding
-        // whether this assessment can be started again.
 
         if (
           window.Assessments &&
@@ -763,22 +778,18 @@ const App = (() => {
               'Your session was restored, but the pre-assessment could not be resumed.',
               'warning'
             );
-
           }
-
         }
 
       } else {
 
         showScreen('registration');
-
       }
 
     } catch (error) {
 
       showMessage(
-        error.message ||
-        'The application could not be initialised.'
+        error.message || 'The application could not be initialised.'
       );
 
       showScreen('registration');
@@ -786,9 +797,7 @@ const App = (() => {
     } finally {
 
       initialisationInProgress = false;
-
     }
-
   }
 
   // ==========================================================
@@ -798,37 +807,21 @@ const App = (() => {
   return {
 
     state,
-
     $,
-
     showScreen,
-
     showMessage,
-
     clearMessage,
-
     refreshProgress,
-
     validateSession,
-
     continueToTraining,
-
     continueToMissions,
-
     continueToPostTest,
-
     continueToFinalQuiz,
-
     showResults,
-
     addGameXP,
-
     markMissionCompleted,
-
     logout,
-
     bindEvents,
-
     initialise
 
   };
@@ -845,9 +838,6 @@ window.App = App;
 // START APPLICATION
 // ============================================================
 
-document.addEventListener(
-  'DOMContentLoaded',
-  () => {
-    App.initialise();
-  }
-);
+document.addEventListener('DOMContentLoaded', () => {
+  App.initialise();
+});
