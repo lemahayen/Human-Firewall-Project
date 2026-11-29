@@ -288,17 +288,23 @@ const questionBank = [
 
 const missionBank = {
   password_breach: {
-    id:'password_breach', title:'PASSWORD BREACH',
-    description:'An employee account may have been compromised. Protect the account and prevent further access.',
-    decisions:[
-      {id:'PB-01',prompt:'An employee reports several unexpected MFA approval requests. What is your first response?',options:[{id:'A',text:'Approve one request to stop the notifications.'},{id:'B',text:'Reject the requests and report the suspicious activity.'},{id:'C',text:'Ignore the requests and continue working.'},{id:'D',text:'Share the MFA code with the help desk.'}],correct:'B',explanation:'Unexpected MFA requests may indicate an attempted account compromise. Reject them and report the activity.'},
-      {id:'PB-02',prompt:'The employee entered their password into a suspicious website. What should happen next?',options:[{id:'A',text:'Continue using the account while monitoring it.'},{id:'B',text:'Change it through the genuine service and follow security guidance.'},{id:'C',text:'Send the old password to IT for investigation.'},{id:'D',text:'Delete browser history and take no further action.'}],correct:'B',explanation:'Treat the password as compromised. Change it using the genuine service and report the incident.'},
-      {id:'PB-03',prompt:'Can the employee reuse the new password on another work application?',options:[{id:'A',text:'Yes, because it is now a strong password.'},{id:'B',text:'No. Use a unique password for each account and an approved manager.'},{id:'C',text:'Yes, if it is shared with their manager.'},{id:'D',text:'Yes, if one capital letter is changed.'}],correct:'B',explanation:'Unique passwords reduce the impact of a breach on another service. An approved manager helps manage them.'}
-    ]
+    id:'password_breach',
+    title:'PASSWORD BREACH',
+    description:'A work account has been compromised. Arrange the incident-response actions into the safest operational sequence before restoring access.',
+    gameType:'sequence',
+    steps:[
+      {id:'PB-CONTAIN',title:'Contain the account',description:'Restrict the compromised account and revoke active sessions to stop further access.'},
+      {id:'PB-REPORT',title:'Report the incident',description:'Notify the security or IT response team through the approved incident channel.'},
+      {id:'PB-RESET',title:'Reset the credential',description:'Reset the password through the genuine identity service using a unique credential.'},
+      {id:'PB-VERIFY',title:'Verify and restore protection',description:'Review sign-in activity, re-establish MFA and restore access only when authorised.'}
+    ],
+    correctSequence:['PB-CONTAIN','PB-REPORT','PB-RESET','PB-VERIFY']
   },
   phishing_detective: {
-    id:'phishing_detective', title:'PHISHING DETECTIVE',
+    id:'phishing_detective',
+    title:'PHISHING DETECTIVE',
     description:'Inspect the email, select the suspicious clues and report the message. Click the parts of the email that need investigation.',
+    gameType:'email_investigation',
     investigation:{
       senderName:'IT Service Desk',
       senderAddress:'support@company-security-alerts.com',
@@ -324,17 +330,35 @@ const missionBank = {
         {id:'date',label:'Message date and time',area:'date'}
       ]
     },
-    correctFindings:['sender','reply_to','link','urgency','credentials'],
-    decisions:[]
+    correctFindings:['sender','reply_to','link','urgency','credentials']
   },
   data_guardian: {
-    id:'data_guardian', title:'DATA GUARDIAN',
-    description:'Protect confidential organisational information while handling an unexpected data exposure.',
-    decisions:[
-      {id:'DG-01',prompt:'A confidential spreadsheet was sent to an external recipient by mistake. What should you do first?',options:[{id:'A',text:'Wait to see whether the recipient opens it.'},{id:'B',text:'Report the incident immediately through the approved process.'},{id:'C',text:'Delete the sent message and assume it is resolved.'},{id:'D',text:'Send the spreadsheet to another colleague for advice.'}],correct:'B',explanation:'Prompt reporting allows the organisation to assess the exposure and take containment measures.'},
-      {id:'DG-02',prompt:'A colleague requests the complete customer database but needs only a few records. What should you provide?',options:[{id:'A',text:'The complete database to avoid delays.'},{id:'B',text:'A copy sent to their personal email.'},{id:'C',text:'Only the authorised information necessary for their task.'},{id:'D',text:'The database on a personal USB drive.'}],correct:'C',explanation:'Data minimisation means providing only the information necessary for an authorised business purpose.'},
-      {id:'DG-03',prompt:'Confidential printed documents are left unattended in a shared office. What is appropriate?',options:[{id:'A',text:'Leave them where they are.'},{id:'B',text:'Photograph them to identify their owner.'},{id:'C',text:'Secure them under workplace procedure and notify the responsible team.'},{id:'D',text:'Dispose of them in an ordinary recycling bin.'}],correct:'C',explanation:'Protect unattended confidential documents from unauthorised access and report the exposure.'}
-    ]
+    id:'data_guardian',
+    title:'DATA GUARDIAN',
+    description:'Sort workplace information into the correct handling categories. Select a record, then place it in the appropriate classification zone.',
+    gameType:'classification',
+    categories:[
+      {id:'public',label:'PUBLIC',description:'Approved for unrestricted public release'},
+      {id:'internal',label:'INTERNAL',description:'For routine use within the organisation'},
+      {id:'confidential',label:'CONFIDENTIAL',description:'Restricted business or customer information'},
+      {id:'restricted',label:'RESTRICTED',description:'Highly sensitive information requiring strict controls'}
+    ],
+    items:[
+      {id:'DG-PRESS',name:'Published press release',description:'A statement already approved and published on the organisation website.'},
+      {id:'DG-ROSTER',name:'Internal staff rota',description:'A routine team schedule containing employee names and shift allocations.'},
+      {id:'DG-CUSTOMER',name:'Customer account export',description:'A file containing customer contact details and account references.'},
+      {id:'DG-PAYROLL',name:'Payroll and bank details',description:'Employee salary records, bank account details and national identifiers.'},
+      {id:'DG-POLICY',name:'Internal process guide',description:'A non-public operational guide intended for employees.'},
+      {id:'DG-KEYS',name:'Recovery codes and access secrets',description:'Authentication recovery material that could enable access to protected systems.'}
+    ],
+    correctCategories:{
+      'DG-PRESS':'public',
+      'DG-ROSTER':'internal',
+      'DG-CUSTOMER':'confidential',
+      'DG-PAYROLL':'restricted',
+      'DG-POLICY':'internal',
+      'DG-KEYS':'restricted'
+    }
   }
 };
 
