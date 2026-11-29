@@ -1,3 +1,4 @@
+
 // ============================================================
 // HUMAN FIREWALL PROJECT - CyT-AL3
 // Development Backend - complete replacement
@@ -44,9 +45,7 @@ const missionOrder = ['password_breach', 'phishing_detective', 'data_guardian'];
 
 // ============================================================
 // QUESTION BANK
-// Correct answers are stored server-side only. Option wording is
-// deliberately kept reasonably comparable in length so answer
-// length is not a reliable clue. Options are shuffled per response.
+// Correct answers are stored server-side only.
 // ============================================================
 
 const questionBank = [
@@ -285,9 +284,6 @@ const questionBank = [
 
 // ============================================================
 // SERVER-SIDE MISSIONS
-// Password Breach and Data Guardian remain decision missions.
-// Phishing Detective is now an email investigation: the browser
-// receives selectable target metadata but never the answer key.
 // ============================================================
 
 const missionBank = {
@@ -368,15 +364,62 @@ function rankTitle(percentage) {
   return 'Cyber Overlord';
 }
 
-function publicQuestion(row) {
-  const options = typeof row.options === 'string' ? JSON.parse(row.options) : row.options;
-  return {
-    questionId: row.question_id,
-    topic: row.topic,
-    difficulty: row.difficulty,
-    prompt: row.prompt,
-    options: shuffle(options).map(option => ({ id: option.id, text: option.text }))
-  };
+// Generate and persist a separate random order for questions and options.
+function createQuestionOrder(rows) {
+  const orderedRows = shuffle(rows);
+  const questionOrder = orderedRows.map(row => row.question_id);
+  const optionOrder = {};
+
+  for (const row of rows) {
+    const options = typeof row.options === 'string'
+      ? JSON.parse(row.options)
+      : row.options;
+
+    optionOrder[row.question_id] = shuffle(options).map(option => option.id);
+  }
+
+  return { questionOrder, optionOrder };
+}
+
+// Build the public response using the saved order.
+// Correct answers and explanations are never sent to the browser here.
+function buildOrderedQuestions(rows, questionOrder, optionOrder) {
+  const rowMap = new Map(rows.map(row => [row.question_id, row]));
+
+  if (!Array.isArray(questionOrder) ||
+      questionOrder.length !== rows.length ||
+      questionOrder.some(id => !rowMap.has(id)) ||
+      new Set(questionOrder).size !== rows.length) {
+    throw createHttpError(500, 'The saved question order is invalid. Please contact the administrator.');
+  }
+
+  return questionOrder.map(questionId => {
+    const row = rowMap.get(questionId);
+    const options = typeof row.options === 'string'
+      ? JSON.parse(row.options)
+      : row.options;
+
+    const savedOptionIds = optionOrder?.[questionId];
+    const optionMap = new Map(options.map(option => [option.id, option]));
+
+    if (!Array.isArray(savedOptionIds) ||
+        savedOptionIds.length !== options.length ||
+        savedOptionIds.some(id => !optionMap.has(id)) ||
+        new Set(savedOptionIds).size !== options.length) {
+      throw createHttpError(500, `The saved answer order is invalid for ${questionId}.`);
+    }
+
+    return {
+      questionId: row.question_id,
+      topic: row.topic,
+      difficulty: row.difficulty,
+      prompt: row.prompt,
+      options: savedOptionIds.map(id => {
+        const option = optionMap.get(id);
+        return { id: option.id, text: option.text };
+      })
+    };
+  });
 }
 
 function publicMission(mission) {
@@ -562,6 +605,12 @@ async function initDB() {
       time_seconds INTEGER
     );
 
+    -- Persist randomised order for each assessment attempt.
+    ALTER TABLE hf_assessment_attempts
+      ADD COLUMN IF NOT EXISTS question_order JSONB;
+    ALTER TABLE hf_assessment_attempts
+      ADD COLUMN IF NOT EXISTS option_order JSONB;
+
     CREATE UNIQUE INDEX IF NOT EXISTS hf_one_completed_or_active_assessment
       ON hf_assessment_attempts(session_id, assessment_type)
       WHERE status IN ('in_progress', 'completed');
@@ -585,6 +634,12 @@ async function initDB() {
       PRIMARY KEY (session_id, module_id)
     );
 
+    -- Persist randomised order for each participant's module checkpoint.
+    ALTER TABLE hf_module_progress
+      ADD COLUMN IF NOT EXISTS checkpoint_question_order JSONB;
+    ALTER TABLE hf_module_progress
+      ADD COLUMN IF NOT EXISTS checkpoint_option_order JSONB;
+
     CREATE TABLE IF NOT EXISTS hf_checkpoint_responses (
       checkpoint_response_id BIGSERIAL PRIMARY KEY,
       session_id UUID NOT NULL REFERENCES hf_sessions(session_id),
@@ -605,8 +660,6 @@ async function initDB() {
     );
   `);
 
-  // Upsert current question content. This ensures revised prompts/options
-  // and answer keys replace older seeded versions on the development DB.
   for (const question of questionBank) {
     await pool.query(
       `INSERT INTO hf_question_bank
@@ -628,7 +681,7 @@ async function initDB() {
     );
   }
 
-  console.log('Development database ready; hf_* tables checked, participant fields migrated and question bank synchronised.');
+  console.log('Development database ready; hf_* tables checked, random-order columns migrated and question bank synchronised.');
 }
 
 // ============================================================
@@ -694,8 +747,6 @@ app.get('/api/health', async (req, res, next) => {
 
 // ============================================================
 // PARTICIPANT REGISTRATION
-// Backward compatible: consentAccepted alone still registers a
-// pseudonymous participant if the current frontend has no name form.
 // ============================================================
 
 app.post('/api/v2/register', async (req, res, next) => {
@@ -769,45 +820,105 @@ app.get('/api/v2/session', requireSessionAccess, (req, res) => {
 
 // ============================================================
 // ASSESSMENT START
+// Question and option order are generated once and saved per attempt.
+// A refresh or resume returns the exact same saved ordering.
 // ============================================================
 
 app.post('/api/v2/assessments/:type/start', requireSession, async (req, res, next) => {
   try {
     const type = req.params.type;
-    if (!validAssessmentTypes.has(type)) return res.status(400).json({ error:'Assessment type must be pre, post or final.' });
+    if (!validAssessmentTypes.has(type)) {
+      return res.status(400).json({ error:'Assessment type must be pre, post or final.' });
+    }
 
     const result = await withTransaction(async client => {
-      await client.query('SELECT session_id FROM hf_sessions WHERE session_id = $1 FOR UPDATE', [req.session.session_id]);
+      await client.query(
+        'SELECT session_id FROM hf_sessions WHERE session_id = $1 FOR UPDATE',
+        [req.session.session_id]
+      );
       await enforceAssessmentOrder(req.session.session_id, type, client);
 
       const existing = await client.query(
-        `SELECT attempt_id, status FROM hf_assessment_attempts
-         WHERE session_id = $1 AND assessment_type = $2 ORDER BY started_at DESC LIMIT 1`,
+        `SELECT attempt_id, status, question_order, option_order
+         FROM hf_assessment_attempts
+         WHERE session_id = $1 AND assessment_type = $2
+         ORDER BY started_at DESC LIMIT 1 FOR UPDATE`,
         [req.session.session_id, type]
       );
+
       if (existing.rowCount && existing.rows[0].status === 'completed') {
         throw createHttpError(409, 'This assessment has already been completed in this session.');
       }
 
       const questions = await client.query(
         `SELECT question_id, topic, difficulty, prompt, options
-         FROM hf_question_bank WHERE assessment_type = $1 AND active = TRUE`, [type]
+         FROM hf_question_bank WHERE assessment_type = $1 AND active = TRUE`,
+        [type]
       );
+
       const expectedCount = type === 'final' ? 10 : 6;
-      if (questions.rowCount !== expectedCount) throw createHttpError(500, 'The configured question bank has an unexpected question count.');
+      if (questions.rowCount !== expectedCount) {
+        throw createHttpError(500, 'The configured question bank has an unexpected question count.');
+      }
 
       if (existing.rowCount && existing.rows[0].status === 'in_progress') {
-        return { statusCode:200, attemptId:existing.rows[0].attempt_id, assessmentType:type,
-          questions:shuffle(questions.rows).map(publicQuestion) };
+        const attempt = existing.rows[0];
+        let questionOrder = attempt.question_order;
+        let optionOrder = attempt.option_order;
+
+        // Older in-progress attempts created before this migration receive
+        // one saved order the first time they are resumed.
+        if (!Array.isArray(questionOrder) || !optionOrder || typeof optionOrder !== 'object') {
+          const generated = createQuestionOrder(questions.rows);
+          questionOrder = generated.questionOrder;
+          optionOrder = generated.optionOrder;
+
+          await client.query(
+            `UPDATE hf_assessment_attempts
+             SET question_order = $1::jsonb, option_order = $2::jsonb
+             WHERE attempt_id = $3`,
+            [JSON.stringify(questionOrder), JSON.stringify(optionOrder), attempt.attempt_id]
+          );
+        }
+
+        return {
+          statusCode:200,
+          attemptId:attempt.attempt_id,
+          assessmentType:type,
+          questions:buildOrderedQuestions(questions.rows, questionOrder, optionOrder)
+        };
       }
 
       const attemptId = crypto.randomUUID();
+      const generated = createQuestionOrder(questions.rows);
+
       await client.query(
-        `INSERT INTO hf_assessment_attempts (attempt_id, session_id, assessment_type, question_count)
-         VALUES ($1,$2,$3,$4)`, [attemptId, req.session.session_id, type, questions.rowCount]
+        `INSERT INTO hf_assessment_attempts
+          (attempt_id, session_id, assessment_type, question_count, question_order, option_order)
+         VALUES ($1,$2,$3,$4,$5::jsonb,$6::jsonb)`,
+        [
+          attemptId,
+          req.session.session_id,
+          type,
+          questions.rowCount,
+          JSON.stringify(generated.questionOrder),
+          JSON.stringify(generated.optionOrder)
+        ]
       );
-      return { statusCode:201, attemptId, assessmentType:type, questions:shuffle(questions.rows).map(publicQuestion) };
+
+      return {
+        statusCode:201,
+        attemptId,
+        assessmentType:type,
+        questions:buildOrderedQuestions(
+          questions.rows,
+          generated.questionOrder,
+          generated.optionOrder
+        )
+      };
     });
+
+    res.set('Cache-Control', 'no-store');
     res.status(result.statusCode).json(result);
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ error:error.message });
@@ -838,7 +949,8 @@ app.post('/api/v2/assessments/:type/submit', requireSession, async (req, res, ne
 
       const questionResult = await client.query(
         `SELECT question_id, topic, correct_option, options FROM hf_question_bank
-         WHERE assessment_type = $1 AND active = TRUE`, [type]
+         WHERE assessment_type = $1 AND active = TRUE`,
+        [type]
       );
       if (questionResult.rowCount !== attemptResult.rows[0].question_count || answers.length !== questionResult.rowCount) {
         throw createHttpError(400, 'Submit an answer for every question exactly once.');
@@ -852,6 +964,7 @@ app.post('/api/v2/assessments/:type/submit', requireSession, async (req, res, ne
         if (answerMap.has(answer.questionId)) throw createHttpError(400, 'Duplicate question answers are not allowed.');
         answerMap.set(answer.questionId, answer.selectedOption);
       }
+
       const validIds = new Set(questionResult.rows.map(q => q.question_id));
       if (answerMap.size !== validIds.size || [...answerMap.keys()].some(id => !validIds.has(id))) {
         throw createHttpError(400, 'The submitted question set does not match this assessment.');
@@ -859,35 +972,60 @@ app.post('/api/v2/assessments/:type/submit', requireSession, async (req, res, ne
 
       let score = 0;
       const topicTotals = {};
+
       for (const question of questionResult.rows) {
         const selected = answerMap.get(question.question_id);
-        if (!question.options.some(option => option.id === selected)) throw createHttpError(400, `Invalid option submitted for ${question.question_id}.`);
+        if (!question.options.some(option => option.id === selected)) {
+          throw createHttpError(400, `Invalid option submitted for ${question.question_id}.`);
+        }
+
         const correct = selected === question.correct_option;
         if (correct) score++;
+
         if (!topicTotals[question.topic]) topicTotals[question.topic] = { correct:0, total:0 };
         topicTotals[question.topic].total++;
         if (correct) topicTotals[question.topic].correct++;
+
         await client.query(
           `INSERT INTO hf_assessment_responses (attempt_id, question_id, selected_option, is_correct)
-           VALUES ($1,$2,$3,$4)`, [attemptId, question.question_id, selected, correct]
+           VALUES ($1,$2,$3,$4)`,
+          [attemptId, question.question_id, selected, correct]
         );
       }
 
       const total = questionResult.rowCount;
       const percentage = Number(((score / total) * 100).toFixed(2));
       const rank = type === 'final' ? rankTitle(percentage) : null;
-      const elapsed = Math.max(0, Math.floor((Date.now() - new Date(attemptResult.rows[0].started_at).getTime()) / 1000));
+      const elapsed = Math.max(0, Math.floor(
+        (Date.now() - new Date(attemptResult.rows[0].started_at).getTime()) / 1000
+      ));
+
       await client.query(
         `UPDATE hf_assessment_attempts SET status='completed', score=$1, percentage=$2,
          rank_title=$3, submitted_at=NOW(), time_seconds=$4 WHERE attempt_id=$5`,
         [score, percentage, rank, elapsed, attemptId]
       );
+
       if (type === 'final') {
-        await client.query(`UPDATE hf_sessions SET status='completed', completed_at=NOW() WHERE session_id=$1`, [req.session.session_id]);
+        await client.query(
+          `UPDATE hf_sessions SET status='completed', completed_at=NOW() WHERE session_id=$1`,
+          [req.session.session_id]
+        );
       }
-      return { assessmentType:type, score, total, percentage, passed:percentage >= PASS_MARK,
-        passMark:PASS_MARK, rankTitle:rank, timeSeconds:elapsed, topicBreakdown:topicTotals };
+
+      return {
+        assessmentType:type,
+        score,
+        total,
+        percentage,
+        passed:percentage >= PASS_MARK,
+        passMark:PASS_MARK,
+        rankTitle:rank,
+        timeSeconds:elapsed,
+        topicBreakdown:topicTotals
+      };
     });
+
     res.json(result);
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ error:error.message });
@@ -897,29 +1035,74 @@ app.post('/api/v2/assessments/:type/submit', requireSession, async (req, res, ne
 
 // ============================================================
 // TRAINING CHECKPOINT RETRIEVAL
+// Checkpoint order is saved per session and module.
 // ============================================================
 
 app.get('/api/v2/modules/:moduleId/checkpoints', requireSession, async (req, res, next) => {
   try {
     const moduleId = req.params.moduleId;
-    if (!validModules.has(moduleId)) return res.status(400).json({ error:'Unknown training module.' });
-    await requirePreAssessment(req.session.session_id);
-    await requirePreviousModule(req.session.session_id, moduleId);
-
-    const progress = await pool.query(
-      `SELECT video_completed FROM hf_module_progress WHERE session_id=$1 AND module_id=$2`,
-      [req.session.session_id, moduleId]
-    );
-    if (progress.rowCount !== 1 || progress.rows[0].video_completed !== true) {
-      return res.status(403).json({ error:'Complete the training video before opening its checkpoint.' });
+    if (!validModules.has(moduleId)) {
+      return res.status(400).json({ error:'Unknown training module.' });
     }
-    const result = await pool.query(
-      `SELECT question_id, topic, difficulty, prompt, options FROM hf_question_bank
-       WHERE assessment_type='checkpoint' AND module_id=$1 AND active=TRUE`, [moduleId]
-    );
-    if (result.rowCount !== 2) return res.status(500).json({ error:'The module must have exactly two checkpoint questions.' });
+
+    const result = await withTransaction(async client => {
+      await requirePreAssessment(req.session.session_id, client);
+      await requirePreviousModule(req.session.session_id, moduleId, client);
+
+      const progress = await client.query(
+        `SELECT video_completed, checkpoint_question_order, checkpoint_option_order
+         FROM hf_module_progress
+         WHERE session_id=$1 AND module_id=$2
+         FOR UPDATE`,
+        [req.session.session_id, moduleId]
+      );
+
+      if (progress.rowCount !== 1 || progress.rows[0].video_completed !== true) {
+        throw createHttpError(403, 'Complete the training video before opening its checkpoint.');
+      }
+
+      const questions = await client.query(
+        `SELECT question_id, topic, difficulty, prompt, options
+         FROM hf_question_bank
+         WHERE assessment_type='checkpoint' AND module_id=$1 AND active=TRUE`,
+        [moduleId]
+      );
+
+      if (questions.rowCount !== 2) {
+        throw createHttpError(500, 'The module must have exactly two checkpoint questions.');
+      }
+
+      let questionOrder = progress.rows[0].checkpoint_question_order;
+      let optionOrder = progress.rows[0].checkpoint_option_order;
+
+      if (!Array.isArray(questionOrder) || !optionOrder || typeof optionOrder !== 'object') {
+        const generated = createQuestionOrder(questions.rows);
+        questionOrder = generated.questionOrder;
+        optionOrder = generated.optionOrder;
+
+        await client.query(
+          `UPDATE hf_module_progress
+           SET checkpoint_question_order=$1::jsonb,
+               checkpoint_option_order=$2::jsonb,
+               updated_at=NOW()
+           WHERE session_id=$3 AND module_id=$4`,
+          [
+            JSON.stringify(questionOrder),
+            JSON.stringify(optionOrder),
+            req.session.session_id,
+            moduleId
+          ]
+        );
+      }
+
+      return {
+        moduleId,
+        questions:buildOrderedQuestions(questions.rows, questionOrder, optionOrder)
+      };
+    });
+
     res.set('Cache-Control', 'no-store');
-    res.json({ moduleId, questions:shuffle(result.rows).map(publicQuestion) });
+    res.json(result);
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ error:error.message });
     next(error);
@@ -934,52 +1117,97 @@ app.post('/api/v2/modules/:moduleId/checkpoints/:questionId/answer', requireSess
   try {
     const { moduleId, questionId } = req.params;
     const { selectedOption } = req.body || {};
-    if (!validModules.has(moduleId) || typeof selectedOption !== 'string') return res.status(400).json({ error:'A valid module and selectedOption are required.' });
+
+    if (!validModules.has(moduleId) || typeof selectedOption !== 'string') {
+      return res.status(400).json({ error:'A valid module and selectedOption are required.' });
+    }
 
     const result = await withTransaction(async client => {
       await requirePreAssessment(req.session.session_id, client);
       await requirePreviousModule(req.session.session_id, moduleId, client);
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [req.session.session_id, questionId]);
-      const progress = await client.query(
-        `SELECT video_completed FROM hf_module_progress WHERE session_id=$1 AND module_id=$2 FOR UPDATE`,
-        [req.session.session_id, moduleId]
-      );
-      if (progress.rowCount !== 1 || progress.rows[0].video_completed !== true) throw createHttpError(403, 'Complete the training video before answering its checkpoint.');
-
-      const questionResult = await client.query(
-        `SELECT question_id, options, correct_option, explanation FROM hf_question_bank
-         WHERE question_id=$1 AND assessment_type='checkpoint' AND module_id=$2 AND active=TRUE`,
-        [questionId, moduleId]
-      );
-      if (questionResult.rowCount !== 1) throw createHttpError(404, 'Checkpoint question not found.');
-      const question = questionResult.rows[0];
-      if (!question.options.some(option => option.id === selectedOption)) throw createHttpError(400, 'Invalid answer option.');
-
-      const count = await client.query(
-        `SELECT COUNT(*)::int AS attempts FROM hf_checkpoint_responses WHERE session_id=$1 AND question_id=$2`,
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
         [req.session.session_id, questionId]
       );
+
+      const progress = await client.query(
+        `SELECT video_completed, checkpoint_question_order
+         FROM hf_module_progress
+         WHERE session_id=$1 AND module_id=$2 FOR UPDATE`,
+        [req.session.session_id, moduleId]
+      );
+
+      if (progress.rowCount !== 1 || progress.rows[0].video_completed !== true) {
+        throw createHttpError(403, 'Complete the training video before answering its checkpoint.');
+      }
+
+      // Only accept questions belonging to the participant's saved checkpoint.
+      const savedQuestionOrder = progress.rows[0].checkpoint_question_order;
+      if (!Array.isArray(savedQuestionOrder) || !savedQuestionOrder.includes(questionId)) {
+        throw createHttpError(400, 'This question is not part of your saved checkpoint.');
+      }
+
+      const questionResult = await client.query(
+        `SELECT question_id, options, correct_option, explanation
+         FROM hf_question_bank
+         WHERE question_id=$1 AND assessment_type='checkpoint'
+           AND module_id=$2 AND active=TRUE`,
+        [questionId, moduleId]
+      );
+
+      if (questionResult.rowCount !== 1) {
+        throw createHttpError(404, 'Checkpoint question not found.');
+      }
+
+      const question = questionResult.rows[0];
+      if (!question.options.some(option => option.id === selectedOption)) {
+        throw createHttpError(400, 'Invalid answer option.');
+      }
+
+      const count = await client.query(
+        `SELECT COUNT(*)::int AS attempts
+         FROM hf_checkpoint_responses
+         WHERE session_id=$1 AND question_id=$2`,
+        [req.session.session_id, questionId]
+      );
+
       const isCorrect = selectedOption === question.correct_option;
+
       await client.query(
-        `INSERT INTO hf_checkpoint_responses (session_id, question_id, selected_option, is_correct, attempt_number)
+        `INSERT INTO hf_checkpoint_responses
+          (session_id, question_id, selected_option, is_correct, attempt_number)
          VALUES ($1,$2,$3,$4,$5)`,
         [req.session.session_id, questionId, selectedOption, isCorrect, count.rows[0].attempts + 1]
       );
+
       const correctCount = await client.query(
-        `SELECT COUNT(DISTINCT question_id)::int AS correct_count FROM hf_checkpoint_responses
+        `SELECT COUNT(DISTINCT question_id)::int AS correct_count
+         FROM hf_checkpoint_responses
          WHERE session_id=$1 AND is_correct=TRUE AND question_id IN
-         (SELECT question_id FROM hf_question_bank WHERE assessment_type='checkpoint' AND module_id=$2 AND active=TRUE)`,
+         (SELECT question_id FROM hf_question_bank
+          WHERE assessment_type='checkpoint' AND module_id=$2 AND active=TRUE)`,
         [req.session.session_id, moduleId]
       );
+
       const checkpointCompleted = correctCount.rows[0].correct_count >= 2;
+
       await client.query(
         `INSERT INTO hf_module_progress (session_id, module_id, checkpoint_completed)
-         VALUES ($1,$2,$3) ON CONFLICT (session_id,module_id) DO UPDATE SET
+         VALUES ($1,$2,$3)
+         ON CONFLICT (session_id,module_id) DO UPDATE SET
          checkpoint_completed=hf_module_progress.checkpoint_completed OR EXCLUDED.checkpoint_completed,
-         updated_at=NOW()`, [req.session.session_id, moduleId, checkpointCompleted]
+         updated_at=NOW()`,
+        [req.session.session_id, moduleId, checkpointCompleted]
       );
-      return { questionId, correct:isCorrect, explanation:question.explanation, checkpointCompleted };
+
+      return {
+        questionId,
+        correct:isCorrect,
+        explanation:question.explanation,
+        checkpointCompleted
+      };
     });
+
     res.json(result);
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ error:error.message });
@@ -999,11 +1227,15 @@ app.post('/api/v2/modules/:moduleId/video-complete', requireSession, async (req,
     if (!validModules.has(moduleId)) return res.status(400).json({ error:'Unknown training module.' });
     await requirePreAssessment(req.session.session_id);
     await requirePreviousModule(req.session.session_id, moduleId);
+
     await pool.query(
       `INSERT INTO hf_module_progress (session_id,module_id,video_completed)
-       VALUES ($1,$2,TRUE) ON CONFLICT (session_id,module_id) DO UPDATE SET
-       video_completed=TRUE, updated_at=NOW()`, [req.session.session_id, moduleId]
+       VALUES ($1,$2,TRUE)
+       ON CONFLICT (session_id,module_id) DO UPDATE SET
+       video_completed=TRUE, updated_at=NOW()`,
+      [req.session.session_id, moduleId]
     );
+
     res.json({ moduleId, videoCompleted:true });
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ error:error.message });
@@ -1019,11 +1251,17 @@ app.get('/api/v2/missions', requireSession, async (req, res, next) => {
   try {
     await requirePreAssessment(req.session.session_id);
     await requireAllTrainingCompleted(req.session.session_id);
+
     const completedResult = await pool.query(
-      `SELECT DISTINCT mission_id FROM hf_mission_attempts WHERE session_id=$1`, [req.session.session_id]
+      `SELECT DISTINCT mission_id FROM hf_mission_attempts WHERE session_id=$1`,
+      [req.session.session_id]
     );
     const completed = new Set(completedResult.rows.map(row => row.mission_id));
-    const missions = missionOrder.map(id => ({ ...publicMission(missionBank[id]), completed:completed.has(id) }));
+    const missions = missionOrder.map(id => ({
+      ...publicMission(missionBank[id]),
+      completed:completed.has(id)
+    }));
+
     res.set('Cache-Control', 'no-store');
     res.json({ missions });
   } catch (error) {
@@ -1034,9 +1272,6 @@ app.get('/api/v2/missions', requireSession, async (req, res, next) => {
 
 // ============================================================
 // MISSION SUBMISSION
-// Backward-compatible decisions payload for Password Breach and
-// Data Guardian. Phishing Detective accepts {findings, response}.
-// Correct findings remain exclusively on the server.
 // ============================================================
 
 app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, next) => {
@@ -1047,29 +1282,40 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
 
     let score = 0;
     let total = 0;
-    let storedDecisions = [];
-    let feedback = [];
+    const storedDecisions = [];
+    const feedback = [];
 
     if (missionId === 'phishing_detective') {
       const { findings, response } = req.body || {};
       const allowed = new Set(mission.investigation.targets.map(target => target.id));
+
       if (!Array.isArray(findings) || response !== 'report') {
         return res.status(400).json({ error:'Submit the selected email findings and choose the report action.' });
       }
-      if (findings.some(item => typeof item !== 'string') || new Set(findings).size !== findings.length) {
+      if (findings.some(item => typeof item !== 'string') ||
+          new Set(findings).size !== findings.length) {
         return res.status(400).json({ error:'Finding selections must be unique valid identifiers.' });
       }
-      if (findings.some(item => !allowed.has(item))) return res.status(400).json({ error:'One or more selected findings are invalid.' });
+      if (findings.some(item => !allowed.has(item))) {
+        return res.status(400).json({ error:'One or more selected findings are invalid.' });
+      }
 
       const selected = new Set(findings);
       const correct = new Set(mission.correctFindings);
       total = correct.size;
-      score = 0;
+
       for (const target of mission.investigation.targets) {
         const isCorrectFinding = correct.has(target.id);
         const selectedFinding = selected.has(target.id);
+
         if (isCorrectFinding && selectedFinding) score++;
-        storedDecisions.push({ findingId:target.id, selected:selectedFinding, isCorrectFinding });
+
+        storedDecisions.push({
+          findingId:target.id,
+          selected:selectedFinding,
+          isCorrectFinding
+        });
+
         feedback.push({
           findingId:target.id,
           identified:selectedFinding,
@@ -1078,58 +1324,103 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
           explanation:phishingFindingExplanation(target.id)
         });
       }
-      // False positives are penalised so selecting every item is not a winning strategy.
+
       const falsePositives = [...selected].filter(id => !correct.has(id)).length;
       score = Math.max(0, score - falsePositives);
       storedDecisions.push({ action:response, falsePositives });
     } else {
       const { decisions } = req.body || {};
+
       if (!Array.isArray(decisions) || decisions.length !== mission.decisions.length) {
         return res.status(400).json({ error:'Submit a decision for every mission scenario.' });
       }
+
       const submittedMap = new Map();
+
       for (const decision of decisions) {
-        if (!decision || typeof decision.decisionId !== 'string' || typeof decision.selectedOption !== 'string') {
-          return res.status(400).json({ error:'Each decision must include decisionId and selectedOption.' });
+        if (!decision ||
+            typeof decision.decisionId !== 'string' ||
+            typeof decision.selectedOption !== 'string') {
+          throw createHttpError(400, 'Each decision must include decisionId and selectedOption.');
         }
-        if (submittedMap.has(decision.decisionId)) return res.status(400).json({ error:'Duplicate mission decisions are not allowed.' });
+        if (submittedMap.has(decision.decisionId)) {
+          throw createHttpError(400, 'Duplicate mission decisions are not allowed.');
+        }
         submittedMap.set(decision.decisionId, decision.selectedOption);
       }
+
       const validIds = new Set(mission.decisions.map(decision => decision.id));
-      if (submittedMap.size !== validIds.size || [...submittedMap.keys()].some(id => !validIds.has(id))) {
-        return res.status(400).json({ error:'The submitted decisions do not match this mission.' });
+      if (submittedMap.size !== validIds.size ||
+          [...submittedMap.keys()].some(id => !validIds.has(id))) {
+        throw createHttpError(400, 'The submitted decisions do not match this mission.');
       }
+
       total = mission.decisions.length;
+
       for (const scenario of mission.decisions) {
         const selected = submittedMap.get(scenario.id);
-        if (!scenario.options.some(option => option.id === selected)) throw createHttpError(400, `Invalid option submitted for ${scenario.id}.`);
+        if (!scenario.options.some(option => option.id === selected)) {
+          throw createHttpError(400, `Invalid option submitted for ${scenario.id}.`);
+        }
+
         const correct = selected === scenario.correct;
         if (correct) score++;
-        storedDecisions.push({ decisionId:scenario.id, selectedOption:selected, isCorrect:correct });
-        feedback.push({ decisionId:scenario.id, correct, explanation:scenario.explanation });
+
+        storedDecisions.push({
+          decisionId:scenario.id,
+          selectedOption:selected,
+          isCorrect:correct
+        });
+
+        feedback.push({
+          decisionId:scenario.id,
+          correct,
+          explanation:scenario.explanation
+        });
       }
     }
 
     const percentage = Math.round((score / total) * 100);
+
     const saved = await withTransaction(async client => {
       await requirePreAssessment(req.session.session_id, client);
       await requireAllTrainingCompleted(req.session.session_id, client);
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [req.session.session_id, missionId]);
-      const existing = await client.query(
-        `SELECT mission_attempt_id FROM hf_mission_attempts WHERE session_id=$1 AND mission_id=$2 LIMIT 1`,
+
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
         [req.session.session_id, missionId]
       );
-      if (existing.rowCount) throw createHttpError(409, 'This mission has already been completed in this session.');
+
+      const existing = await client.query(
+        `SELECT mission_attempt_id FROM hf_mission_attempts
+         WHERE session_id=$1 AND mission_id=$2 LIMIT 1`,
+        [req.session.session_id, missionId]
+      );
+
+      if (existing.rowCount) {
+        throw createHttpError(409, 'This mission has already been completed in this session.');
+      }
+
       const inserted = await client.query(
         `INSERT INTO hf_mission_attempts (session_id,mission_id,decisions,score)
-         VALUES ($1,$2,$3::jsonb,$4) RETURNING mission_attempt_id,completed_at`,
+         VALUES ($1,$2,$3::jsonb,$4)
+         RETURNING mission_attempt_id,completed_at`,
         [req.session.session_id, missionId, JSON.stringify(storedDecisions), score]
       );
+
       return inserted.rows[0];
     });
 
-    res.status(201).json({ missionId, missionAttemptId:saved.mission_attempt_id, score, total,
-      percentage, completed:true, feedback, completedAt:saved.completed_at });
+    res.status(201).json({
+      missionId,
+      missionAttemptId:saved.mission_attempt_id,
+      score,
+      total,
+      percentage,
+      completed:true,
+      feedback,
+      completedAt:saved.completed_at
+    });
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ error:error.message });
     next(error);
@@ -1212,9 +1503,9 @@ app.get('/api/v2/progress', requireSessionAccess, async (req, res, next) => {
 
     res.set('Cache-Control', 'no-store');
     res.json({
-      modules: modules.rows,
-      assessments: assessments.rows,
-      missions: missions.rows
+      modules:modules.rows,
+      assessments:assessments.rows,
+      missions:missions.rows
     });
   } catch (error) {
     next(error);
@@ -1223,8 +1514,6 @@ app.get('/api/v2/progress', requireSessionAccess, async (req, res, next) => {
 
 // ============================================================
 // LEADERBOARD
-// Publicly displayed name is used only when the participant has
-// opted in. Otherwise the pseudonymous participant code is shown.
 // ============================================================
 
 app.get('/api/leaderboard', async (req, res, next) => {
@@ -1249,18 +1538,27 @@ app.get('/api/leaderboard', async (req, res, next) => {
        ORDER BY a.percentage DESC, a.time_seconds ASC, a.submitted_at ASC
        LIMIT 50`
     );
+
     res.set('Cache-Control', 'no-store');
     res.json(result.rows);
-  } catch (error) { next(error); }
+  } catch (error) {
+    next(error);
+  }
 });
 
 // ============================================================
 // DISABLED LEGACY ENDPOINTS
 // ============================================================
 
-app.post('/api/login', (req, res) => res.status(410).json({ error:'Legacy registration is disabled. Use /api/v2/register.' }));
-app.post('/api/submit', (req, res) => res.status(410).json({ error:'Client-calculated score submission is disabled. Use the v2 assessment endpoints.' }));
-app.get('/api/reset-leaderboard', (req, res) => res.status(404).json({ error:'Not found.' }));
+app.post('/api/login', (req, res) => {
+  res.status(410).json({ error:'Legacy registration is disabled. Use /api/v2/register.' });
+});
+app.post('/api/submit', (req, res) => {
+  res.status(410).json({ error:'Client-calculated score submission is disabled. Use the v2 assessment endpoints.' });
+});
+app.get('/api/reset-leaderboard', (req, res) => {
+  res.status(404).json({ error:'Not found.' });
+});
 
 // ============================================================
 // GLOBAL ERROR HANDLER AND STARTUP
@@ -1271,7 +1569,9 @@ app.use(handleError);
 async function start() {
   try {
     await initDB();
-    app.listen(PORT, () => console.log(`Human Firewall development server running on port ${PORT}`));
+    app.listen(PORT, () => {
+      console.log(`Human Firewall development server running on port ${PORT}`);
+    });
   } catch (error) {
     console.error('Failed to initialise Human Firewall database:', error);
     process.exit(1);
