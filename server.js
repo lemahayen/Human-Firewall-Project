@@ -23,9 +23,12 @@ if (!DATABASE_URL) {
   process.exit(1);
 }
 
+// Require full TLS certificate and hostname verification for Neon.
+const databaseUrl = new URL(DATABASE_URL);
+databaseUrl.searchParams.set('sslmode', 'verify-full');
+
 const pool = new Pool({
-  connectionString: DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  connectionString: databaseUrl.toString(),
   max: 5,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000
