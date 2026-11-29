@@ -224,6 +224,7 @@ const Missions = (() => {
 
     const count = $('phishing-finding-count');
     if (count) count.textContent = `${state.findings.size} clues selected`;
+    updatePhishingSubmitState();
   }
 
   function makeFindingButton(label, value, id, className = 'email-investigation-target') {
