@@ -1,3 +1,4 @@
+
 /*
  * ============================================================
  * HUMAN FIREWALL
@@ -7,10 +8,14 @@
  * - Participant registration and consent
  * - Participant name and leaderboard privacy settings
  * - Session management
+ * - Server-based progress restoration
  * - Screen navigation
  * - Assessment and training integration
  * - Mission and results integration
- * - Game XP tracking
+ *
+ * IMPORTANT:
+ * The backend is the source of truth for participant progress.
+ * Browser-only XP is not treated as permanently earned XP.
  * ============================================================
  */
 
@@ -48,7 +53,7 @@ const App = (() => {
   };
 
   // ==========================================================
-  // APPLICATION SCREENS
+  // APPLICATION CONFIGURATION
   // ==========================================================
 
   const screens = [
@@ -61,8 +66,27 @@ const App = (() => {
     'results'
   ];
 
+  const EXPECTED_MODULES = [
+    'password_security',
+    'phishing',
+    'data_handling'
+  ];
+
+  const EXPECTED_MISSIONS = [
+    'password_breach',
+    'phishing_detective',
+    'data_guardian'
+  ];
+
+  const ASSESSMENT_TYPES = [
+    'pre',
+    'post',
+    'final'
+  ];
+
   let registrationInProgress = false;
   let initialisationInProgress = false;
+  let navigationInProgress = false;
 
   // ==========================================================
   // DOM HELPER
@@ -73,21 +97,298 @@ const App = (() => {
   }
 
   // ==========================================================
+  // GENERAL HELPERS
+  // ==========================================================
+
+  function firstDefined(object, keys) {
+
+    if (!object || typeof object !== 'object') {
+      return undefined;
+    }
+
+    for (const key of keys) {
+
+      if (
+        Object.prototype.hasOwnProperty.call(object, key) &&
+        object[key] !== undefined &&
+        object[key] !== null
+      ) {
+        return object[key];
+      }
+
+    }
+
+    return undefined;
+  }
+
+  function normaliseId(value) {
+    return String(value || '').trim().toLowerCase();
+  }
+
+  function isCompleted(record) {
+
+    if (record === true) {
+      return true;
+    }
+
+    if (!record || typeof record !== 'object') {
+      return false;
+    }
+
+    const completed = firstDefined(record, [
+      'completed',
+      'isCompleted',
+      'is_completed',
+      'complete'
+    ]);
+
+    if (completed === true) {
+      return true;
+    }
+
+    const status = String(
+      firstDefined(record, [
+        'status',
+        'state'
+      ]) || ''
+    ).toLowerCase();
+
+    if (
+      status === 'completed' ||
+      status === 'complete' ||
+      status === 'submitted' ||
+      status === 'passed'
+    ) {
+      return true;
+    }
+
+    const completedAt = firstDefined(record, [
+      'completedAt',
+      'completed_at',
+      'submittedAt',
+      'submitted_at'
+    ]);
+
+    return Boolean(completedAt);
+  }
+
+  function toRecords(value) {
+
+    if (Array.isArray(value)) {
+      return value;
+    }
+
+    if (value && typeof value === 'object') {
+
+      return Object.entries(value).map(([key, record]) => {
+
+        if (record && typeof record === 'object') {
+          return {
+            id: key,
+            ...record
+          };
+        }
+
+        return {
+          id: key,
+          completed: record === true
+        };
+
+      });
+
+    }
+
+    return [];
+  }
+
+  function findRecord(records, identifiers) {
+
+    const list = toRecords(records);
+
+    return list.find(record => {
+
+      const recordId = normaliseId(
+        firstDefined(record, [
+          'id',
+          'moduleId',
+          'module_id',
+          'missionId',
+          'mission_id',
+          'assessmentType',
+          'assessment_type',
+          'type',
+          'name'
+        ])
+      );
+
+      return identifiers.some(
+        identifier => recordId === normaliseId(identifier)
+      );
+
+    }) || null;
+  }
+
+  function getAssessmentRecord(type) {
+
+    const assessments = state.progress &&
+      state.progress.assessments;
+
+    if (!assessments) {
+      return null;
+    }
+
+    if (
+      !Array.isArray(assessments) &&
+      typeof assessments === 'object'
+    ) {
+
+      const direct = assessments[type];
+
+      if (direct) {
+        return direct;
+      }
+
+      const alternate = assessments[
+        `${type}_assessment`
+      ];
+
+      if (alternate) {
+        return alternate;
+      }
+    }
+
+    return findRecord(assessments, [
+      type,
+      `${type}_assessment`
+    ]);
+  }
+
+  function isAssessmentCompleted(type) {
+
+    const record = getAssessmentRecord(type);
+
+    return isCompleted(record);
+  }
+
+  function getModuleRecord(moduleId) {
+
+    const modules = state.progress &&
+      state.progress.modules;
+
+    if (!modules) {
+      return null;
+    }
+
+    if (
+      !Array.isArray(modules) &&
+      typeof modules === 'object' &&
+      modules[moduleId]
+    ) {
+      return modules[moduleId];
+    }
+
+    return findRecord(modules, [moduleId]);
+  }
+
+  function isModuleCompleted(moduleId) {
+
+    const record = getModuleRecord(moduleId);
+
+    if (!record) {
+      return false;
+    }
+
+    if (isCompleted(record)) {
+      return true;
+    }
+
+    const videoCompleted = firstDefined(record, [
+      'videoCompleted',
+      'video_completed'
+    ]) === true;
+
+    const checkpointCompleted = firstDefined(record, [
+      'checkpointCompleted',
+      'checkpoint_completed'
+    ]) === true;
+
+    return videoCompleted && checkpointCompleted;
+  }
+
+  function areAllModulesCompleted() {
+
+    return EXPECTED_MODULES.every(
+      moduleId => isModuleCompleted(moduleId)
+    );
+  }
+
+  function getMissionRecord(missionId) {
+
+    const missions = state.progress &&
+      state.progress.missions;
+
+    if (!missions) {
+      return null;
+    }
+
+    if (
+      !Array.isArray(missions) &&
+      typeof missions === 'object' &&
+      missions[missionId]
+    ) {
+      return missions[missionId];
+    }
+
+    return findRecord(missions, [missionId]);
+  }
+
+  function isMissionCompleted(missionId) {
+
+    return isCompleted(
+      getMissionRecord(missionId)
+    );
+  }
+
+  function areAllMissionsCompleted() {
+
+    return EXPECTED_MISSIONS.every(
+      missionId => isMissionCompleted(missionId)
+    );
+  }
+
+  function hasRecognisableProgress(progress) {
+
+    if (!progress || typeof progress !== 'object') {
+      return false;
+    }
+
+    return (
+      Object.prototype.hasOwnProperty.call(progress, 'modules') ||
+      Object.prototype.hasOwnProperty.call(progress, 'assessments') ||
+      Object.prototype.hasOwnProperty.call(progress, 'missions')
+    );
+  }
+
+  // ==========================================================
   // SCREEN NAVIGATION
   // ==========================================================
 
   function showScreen(screenName) {
 
     if (!screens.includes(screenName)) {
-      console.error(`Unknown application screen: ${screenName}`);
-      return;
+      console.error(
+        `Unknown application screen: ${screenName}`
+      );
+      return false;
     }
 
     const target = $(`screen-${screenName}`);
 
     if (!target) {
-      console.error(`Screen element not found: screen-${screenName}`);
-      return;
+      console.error(
+        `Screen element not found: screen-${screenName}`
+      );
+      return false;
     }
 
     document.querySelectorAll('.screen').forEach(screen => {
@@ -104,6 +405,8 @@ const App = (() => {
     });
 
     updateNavigation();
+
+    return true;
   }
 
   // ==========================================================
@@ -115,19 +418,25 @@ const App = (() => {
     const codeElement = $('participant-code');
 
     if (codeElement) {
+
       codeElement.textContent =
         state.participantCode || 'NOT REGISTERED';
+
     }
 
     const progressElement = $('overall-progress');
 
     if (progressElement) {
 
-      const currentIndex = screens.indexOf(state.currentScreen);
+      const currentIndex = screens.indexOf(
+        state.currentScreen
+      );
 
       const percentage = Math.max(
         0,
-        Math.round((currentIndex / (screens.length - 1)) * 100)
+        Math.round(
+          (currentIndex / (screens.length - 1)) * 100
+        )
       );
 
       progressElement.style.width = `${percentage}%`;
@@ -170,7 +479,11 @@ const App = (() => {
   // BUTTON LOADING STATE
   // ==========================================================
 
-  function setButtonLoading(button, loading, originalText = '') {
+  function setButtonLoading(
+    button,
+    loading,
+    originalText = ''
+  ) {
 
     if (!button) return;
 
@@ -179,7 +492,8 @@ const App = (() => {
     if (loading) {
 
       if (!button.dataset.originalText) {
-        button.dataset.originalText = button.textContent;
+        button.dataset.originalText =
+          button.textContent;
       }
 
       button.textContent = 'PLEASE WAIT...';
@@ -190,6 +504,7 @@ const App = (() => {
         originalText ||
         button.dataset.originalText ||
         'CONTINUE';
+
     }
   }
 
@@ -231,23 +546,30 @@ const App = (() => {
 
     if (firstName.length > 80) {
       firstNameElement.focus();
-      throw new Error('First name must not exceed 80 characters.');
+      throw new Error(
+        'First name must not exceed 80 characters.'
+      );
     }
 
     if (lastName.length > 80) {
       lastNameElement.focus();
-      throw new Error('Last name must not exceed 80 characters.');
+      throw new Error(
+        'Last name must not exceed 80 characters.'
+      );
     }
 
     if (displayName.length > 80) {
       displayNameElement.focus();
-      throw new Error('Display name must not exceed 80 characters.');
+      throw new Error(
+        'Display name must not exceed 80 characters.'
+      );
     }
 
     return {
       firstName,
       lastName,
-      displayName: displayName || `${firstName} ${lastName}`,
+      displayName:
+        displayName || `${firstName} ${lastName}`,
       leaderboardPublic: leaderboardElement.checked
     };
   }
@@ -266,19 +588,25 @@ const App = (() => {
     const button = $('register-button');
 
     if (!consent || !consent.checked) {
+
       showMessage(
         'Please read the participant information and provide consent before continuing.',
         'warning'
       );
+
       return;
     }
 
     let participantDetails;
 
     try {
+
       participantDetails = getRegistrationDetails();
+
     } catch (error) {
+
       showMessage(error.message, 'warning');
+
       return;
     }
 
@@ -289,11 +617,18 @@ const App = (() => {
       setButtonLoading(button, true);
 
       const registration = await API.register({
+
         consentAccepted: true,
+
         firstName: participantDetails.firstName,
+
         lastName: participantDetails.lastName,
+
         displayName: participantDetails.displayName,
-        leaderboardPublic: participantDetails.leaderboardPublic
+
+        leaderboardPublic:
+          participantDetails.leaderboardPublic
+
       });
 
       if (
@@ -306,13 +641,15 @@ const App = (() => {
         );
       }
 
-      state.participantCode = registration.participantCode;
+      state.participantCode =
+        registration.participantCode;
 
       state.participant = {
         firstName: participantDetails.firstName,
         lastName: participantDetails.lastName,
         displayName: participantDetails.displayName,
-        leaderboardPublic: participantDetails.leaderboardPublic
+        leaderboardPublic:
+          participantDetails.leaderboardPublic
       };
 
       state.session = registration;
@@ -323,7 +660,8 @@ const App = (() => {
       const codeElement = $('registration-code');
 
       if (codeElement) {
-        codeElement.textContent = registration.participantCode;
+        codeElement.textContent =
+          registration.participantCode;
       }
 
       showMessage(
@@ -334,20 +672,21 @@ const App = (() => {
       showScreen('pretest');
 
       if (
-        window.Assessments &&
-        typeof window.Assessments.start === 'function'
+        !window.Assessments ||
+        typeof window.Assessments.start !== 'function'
       ) {
-        await window.Assessments.start('pre');
-      } else {
         throw new Error(
           'The assessment module could not be loaded.'
         );
       }
 
+      await window.Assessments.start('pre');
+
     } catch (error) {
 
       showMessage(
-        error.message || 'Registration failed. Please try again.',
+        error.message ||
+        'Registration failed. Please try again.',
         'error'
       );
 
@@ -371,7 +710,32 @@ const App = (() => {
 
     const progress = await API.getProgress();
 
+    if (!hasRecognisableProgress(progress)) {
+      throw new Error(
+        'The server returned an unrecognised progress response. Your session has not been moved to another stage.'
+      );
+    }
+
     state.progress = progress;
+
+    // Restore completed mission IDs from server records.
+    state.completedMissions = EXPECTED_MISSIONS.filter(
+      missionId => isMissionCompleted(missionId)
+    );
+
+    // Restore assessment results when supplied by the server.
+    for (const type of ASSESSMENT_TYPES) {
+
+      const record = getAssessmentRecord(type);
+
+      if (record && isCompleted(record)) {
+
+        state.assessmentResults[type] = {
+          ...record
+        };
+
+      }
+    }
 
     return progress;
   }
@@ -390,20 +754,49 @@ const App = (() => {
 
       state.session = await API.getSession();
 
+      const participantCode = firstDefined(
+        state.session,
+        [
+          'participantCode',
+          'participant_code'
+        ]
+      );
+
       if (
         !state.session ||
-        !state.session.participantCode
+        typeof participantCode !== 'string' ||
+        !participantCode
       ) {
-        throw new Error('The server returned an invalid session.');
+        throw new Error(
+          'The server returned an invalid session.'
+        );
       }
 
-      state.participantCode = state.session.participantCode;
+      state.participantCode = participantCode;
 
       state.participant = {
-        firstName: state.session.firstName || '',
-        lastName: state.session.lastName || '',
-        displayName: state.session.displayName || '',
-        leaderboardPublic: state.session.leaderboardPublic !== false
+
+        firstName: firstDefined(
+          state.session,
+          ['firstName', 'first_name']
+        ) || '',
+
+        lastName: firstDefined(
+          state.session,
+          ['lastName', 'last_name']
+        ) || '',
+
+        displayName: firstDefined(
+          state.session,
+          ['displayName', 'display_name']
+        ) || '',
+
+        leaderboardPublic:
+          firstDefined(
+            state.session,
+            ['leaderboardPublic', 'leaderboard_public']
+          ) !== false
+
       };
 
       await refreshProgress();
@@ -412,14 +805,144 @@ const App = (() => {
 
     } catch (error) {
 
-      API.clearSession();
+      // A temporary progress-fetch failure must not destroy
+      // an otherwise valid local session token.
+      if (
+        error.message &&
+        error.message.includes('unrecognised progress response')
+      ) {
+        throw error;
+      }
 
-      state.session = null;
-      state.participantCode = null;
-      state.participant = null;
-      state.progress = null;
+      if (
+        error.status === 401 ||
+        error.status === 403
+      ) {
 
-      return false;
+        API.clearSession();
+
+        state.session = null;
+        state.participantCode = null;
+        state.participant = null;
+        state.progress = null;
+
+        return false;
+      }
+
+      throw error;
+    }
+  }
+
+  // ==========================================================
+  // RESUME PARTICIPANT AT THE CORRECT STAGE
+  // ==========================================================
+
+  async function resumeParticipant() {
+
+    if (!state.progress) {
+      throw new Error(
+        'Participant progress is not available.'
+      );
+    }
+
+    // 1. Pre-training assessment.
+    if (!isAssessmentCompleted('pre')) {
+
+      showScreen('pretest');
+
+      await window.Assessments.start('pre');
+
+      return;
+    }
+
+    // 2. Training modules.
+    if (!areAllModulesCompleted()) {
+
+      showScreen('training');
+
+      if (
+        !window.Training ||
+        typeof window.Training.initialise !== 'function'
+      ) {
+        throw new Error(
+          'The training module could not be loaded.'
+        );
+      }
+
+      await window.Training.initialise();
+
+      return;
+    }
+
+    // 3. Interactive missions.
+    if (!areAllMissionsCompleted()) {
+
+      showScreen('missions');
+
+      if (
+        !window.Missions ||
+        typeof window.Missions.initialise !== 'function'
+      ) {
+        throw new Error(
+          'The mission module could not be loaded.'
+        );
+      }
+
+      await window.Missions.initialise();
+
+      return;
+    }
+
+    // 4. Post-training assessment.
+    if (!isAssessmentCompleted('post')) {
+
+      showScreen('posttest');
+
+      await window.Assessments.start('post');
+
+      return;
+    }
+
+    // 5. Final assessment.
+    if (!isAssessmentCompleted('final')) {
+
+      showScreen('finalquiz');
+
+      await window.Assessments.start('final');
+
+      return;
+    }
+
+    // 6. All stages completed.
+    const finalResult = getAssessmentRecord('final');
+
+    if (!finalResult) {
+
+      showMessage(
+        'Your final assessment is marked as completed, but its result is not available in the progress response.',
+        'warning'
+      );
+
+      showScreen('results');
+
+      return;
+    }
+
+    showScreen('results');
+
+    if (
+      window.Results &&
+      typeof window.Results.render === 'function'
+    ) {
+
+      await window.Results.render(finalResult);
+
+    } else {
+
+      showMessage(
+        'Your results have been recorded, but the results display is unavailable.',
+        'warning'
+      );
     }
   }
 
@@ -429,17 +952,29 @@ const App = (() => {
 
   async function continueToTraining() {
 
+    if (navigationInProgress) return;
+
+    navigationInProgress = true;
+
     clearMessage();
 
     try {
 
       await refreshProgress();
 
+      if (!isAssessmentCompleted('pre')) {
+        throw new Error(
+          'Complete the pre-training assessment before starting training.'
+        );
+      }
+
       if (
         !window.Training ||
         typeof window.Training.initialise !== 'function'
       ) {
-        throw new Error('The training module could not be loaded.');
+        throw new Error(
+          'The training module could not be loaded.'
+        );
       }
 
       showScreen('training');
@@ -449,8 +984,14 @@ const App = (() => {
     } catch (error) {
 
       showMessage(
-        error.message || 'Unable to open the training module.'
+        error.message ||
+        'Unable to open the training module.'
       );
+
+    } finally {
+
+      navigationInProgress = false;
+
     }
   }
 
@@ -460,31 +1001,46 @@ const App = (() => {
 
   async function continueToMissions() {
 
+    if (navigationInProgress) return;
+
+    navigationInProgress = true;
+
     clearMessage();
 
     try {
 
       await refreshProgress();
 
+      if (!areAllModulesCompleted()) {
+        throw new Error(
+          'Complete all three training modules before starting the missions.'
+        );
+      }
+
       showScreen('missions');
 
       if (
-        window.Missions &&
-        typeof window.Missions.initialise === 'function'
+        !window.Missions ||
+        typeof window.Missions.initialise !== 'function'
       ) {
-        await window.Missions.initialise();
-      } else {
-        showMessage(
-          'The mission module is not available yet.',
-          'warning'
+        throw new Error(
+          'The mission module could not be loaded.'
         );
       }
+
+      await window.Missions.initialise();
 
     } catch (error) {
 
       showMessage(
-        error.message || 'Unable to open the missions.'
+        error.message ||
+        'Unable to open the missions.'
       );
+
+    } finally {
+
+      navigationInProgress = false;
+
     }
   }
 
@@ -494,17 +1050,35 @@ const App = (() => {
 
   async function continueToPostTest() {
 
+    if (navigationInProgress) return;
+
+    navigationInProgress = true;
+
     clearMessage();
 
     try {
 
       await refreshProgress();
 
+      if (!areAllModulesCompleted()) {
+        throw new Error(
+          'Complete all training modules before continuing.'
+        );
+      }
+
+      if (!areAllMissionsCompleted()) {
+        throw new Error(
+          'Complete all three missions before starting the post-training assessment.'
+        );
+      }
+
       if (
         !window.Assessments ||
         typeof window.Assessments.start !== 'function'
       ) {
-        throw new Error('The assessment module could not be loaded.');
+        throw new Error(
+          'The assessment module could not be loaded.'
+        );
       }
 
       showScreen('posttest');
@@ -514,8 +1088,14 @@ const App = (() => {
     } catch (error) {
 
       showMessage(
-        error.message || 'Unable to start the post-assessment.'
+        error.message ||
+        'Unable to start the post-assessment.'
       );
+
+    } finally {
+
+      navigationInProgress = false;
+
     }
   }
 
@@ -525,17 +1105,29 @@ const App = (() => {
 
   async function continueToFinalQuiz() {
 
+    if (navigationInProgress) return;
+
+    navigationInProgress = true;
+
     clearMessage();
 
     try {
 
       await refreshProgress();
 
+      if (!isAssessmentCompleted('post')) {
+        throw new Error(
+          'Complete the post-training assessment before starting the final assessment.'
+        );
+      }
+
       if (
         !window.Assessments ||
         typeof window.Assessments.start !== 'function'
       ) {
-        throw new Error('The assessment module could not be loaded.');
+        throw new Error(
+          'The assessment module could not be loaded.'
+        );
       }
 
       showScreen('finalquiz');
@@ -545,8 +1137,14 @@ const App = (() => {
     } catch (error) {
 
       showMessage(
-        error.message || 'Unable to start the final assessment.'
+        error.message ||
+        'Unable to start the final assessment.'
       );
+
+    } finally {
+
+      navigationInProgress = false;
+
     }
   }
 
@@ -557,10 +1155,12 @@ const App = (() => {
   async function showResults(result) {
 
     if (!result) {
+
       showMessage(
         'The final assessment results could not be retrieved.',
         'error'
       );
+
       return;
     }
 
@@ -580,8 +1180,10 @@ const App = (() => {
       } catch (error) {
 
         showMessage(
-          error.message || 'Unable to display the results.'
+          error.message ||
+          'Unable to display the results.'
         );
+
       }
 
     } else {
@@ -590,6 +1192,7 @@ const App = (() => {
         'Your final assessment has been recorded. The results display is not available yet.',
         'warning'
       );
+
     }
   }
 
@@ -597,18 +1200,22 @@ const App = (() => {
   // GAME XP
   // ==========================================================
 
-  function addGameXP(points) {
+  function addGameXP() {
 
-    if (!Number.isInteger(points) || points < 0) {
-      throw new Error('Invalid game XP value.');
-    }
+    /*
+     * XP is not awarded locally.
+     *
+     * A permanent XP system requires backend persistence.
+     * This compatibility method deliberately does not increase
+     * the displayed XP value.
+     */
 
-    state.gameXP += points;
+    state.gameXP = 0;
 
     const xpElement = $('game-xp');
 
     if (xpElement) {
-      xpElement.textContent = state.gameXP;
+      xpElement.textContent = '0';
     }
 
     return state.gameXP;
@@ -624,12 +1231,26 @@ const App = (() => {
       typeof missionId !== 'string' ||
       !missionId.trim()
     ) {
-      throw new Error('Invalid mission identifier.');
+      throw new Error(
+        'Invalid mission identifier.'
+      );
+    }
+
+    if (!EXPECTED_MISSIONS.includes(missionId)) {
+      throw new Error(
+        'Unknown mission identifier.'
+      );
     }
 
     if (state.completedMissions.includes(missionId)) {
       return false;
     }
+
+    /*
+     * This updates the current interface after a successful
+     * mission submission. Permanent completion is restored
+     * from the backend progress endpoint.
+     */
 
     state.completedMissions.push(missionId);
 
@@ -681,21 +1302,25 @@ const App = (() => {
   // EVENT BINDING
   // ==========================================================
 
-  function bindClickEvent(elementId, callback, bindingName) {
+  function bindClickEvent(
+    elementId,
+    callback,
+    bindingName
+  ) {
 
-    const element = $(elementId);
+    const target = $(elementId);
 
-    if (!element) return;
+    if (!target) return;
 
     const flag = `app${bindingName}Bound`;
 
-    if (element.dataset[flag] === 'true') {
+    if (target.dataset[flag] === 'true') {
       return;
     }
 
-    element.addEventListener('click', callback);
+    target.addEventListener('click', callback);
 
-    element.dataset[flag] = 'true';
+    target.dataset[flag] = 'true';
   }
 
   function bindEvents() {
@@ -755,48 +1380,51 @@ const App = (() => {
 
       if (authenticated) {
 
+        state.startedAt = Date.now();
+
         showMessage(
-          'An existing session was found. Your participant session is still active.',
+          'Your existing participant session has been restored. Checking your recorded progress...',
           'success'
         );
 
-        showScreen('pretest');
-
         if (
-          window.Assessments &&
-          typeof window.Assessments.start === 'function'
+          !window.Assessments ||
+          typeof window.Assessments.start !== 'function'
         ) {
-
-          try {
-
-            await window.Assessments.start('pre');
-
-          } catch (error) {
-
-            showMessage(
-              error.message ||
-              'Your session was restored, but the pre-assessment could not be resumed.',
-              'warning'
-            );
-          }
+          throw new Error(
+            'The assessment module could not be loaded.'
+          );
         }
+
+        await resumeParticipant();
 
       } else {
 
         showScreen('registration');
+
       }
 
     } catch (error) {
 
       showMessage(
-        error.message || 'The application could not be initialised.'
+        error.message ||
+        'The application could not be initialised.',
+        'error'
       );
 
-      showScreen('registration');
+      /*
+       * Do not silently create a new participant session
+       * when an existing session could not be restored.
+       */
+
+      if (!state.participantCode) {
+        showScreen('registration');
+      }
 
     } finally {
 
       initialisationInProgress = false;
+
     }
   }
 
@@ -807,21 +1435,37 @@ const App = (() => {
   return {
 
     state,
+
     $,
+
     showScreen,
+
     showMessage,
+
     clearMessage,
+
     refreshProgress,
+
     validateSession,
+
     continueToTraining,
+
     continueToMissions,
+
     continueToPostTest,
+
     continueToFinalQuiz,
+
     showResults,
+
     addGameXP,
+
     markMissionCompleted,
+
     logout,
+
     bindEvents,
+
     initialise
 
   };
