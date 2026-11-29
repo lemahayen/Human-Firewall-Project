@@ -1,26 +1,23 @@
 /*
- * ============================================================
- * HUMAN FIREWALL - Interactive Mission Controller
+ * HUMAN FIREWALL - Interactive Mission Games
  *
- * Password Breach: scenario decisions
- * Phishing Detective: clickable email investigation
- * Data Guardian: scenario decisions
+ * Password Breach: incident-response sequencing game.
+ * Phishing Detective: clickable email investigation.
+ * Data Guardian: interactive information-classification game.
  *
- * Mission content and scoring are supplied by the backend.
- * The browser collects choices; it never calculates the score.
- * ============================================================
+ * All scoring and correctness are validated by the backend.
  */
-
 'use strict';
 
 const Missions = (() => {
   const state = {
     missions: [],
     activeMission: null,
-    answers: Object.create(null),
+    sequence: [],
+    selectedItemId: null,
+    placements: Object.create(null),
     findings: new Set(),
     completed: new Set(),
-    results: Object.create(null),
     loading: false
   };
 
@@ -30,47 +27,23 @@ const Missions = (() => {
     return mission && (mission.missionId || mission.id || mission.mission_id);
   }
 
-  function decisionId(decision) {
-    return decision && (decision.decisionId || decision.id || decision.decision_id);
-  }
-
-  function getDecisions(mission) {
-    return mission.decisions || mission.questions || [];
-  }
-
-  function getOptions(decision) {
-    return decision.options || decision.choices || [];
-  }
-
-  function optionId(option) {
-    return typeof option === 'string' ? option : (option.id || option.value || option.optionId || option.option_id);
-  }
-
-  function optionText(option) {
-    return typeof option === 'string' ? option : (option.text || option.label || option.description || '');
-  }
-
-  function titleOf(mission) {
-    return mission.title || mission.name || missionId(mission) || 'Cyber Defence Mission';
-  }
-
-  function descriptionOf(mission) {
-    return mission.description || mission.introduction || '';
-  }
-
-  function isPhishing(mission) {
-    return missionId(mission) === 'phishing_detective' || mission.missionType === 'email_investigation';
-  }
-
   function isCompleted(mission) {
     const id = missionId(mission);
     return state.completed.has(id) || mission.completed === true || mission.status === 'completed';
   }
 
-  function el(tag, className, text) {
+  function el(tag, className, value) {
     const node = document.createElement(tag);
     if (className) node.className = className;
-    if (text !== undefined && text !== null) node.textContent = String(text);
+    if (value !== undefined && value !== null) node.textContent = String(value);
+    return node;
+  }
+
+  function button(text, className, handler, disabled = false) {
+    const node = el('button', className || 'btn secondary', text);
+    node.type = 'button';
+    node.disabled = disabled;
+    node.addEventListener('click', handler);
     return node;
   }
 
@@ -78,7 +51,7 @@ const Missions = (() => {
     let container = $('missions-container');
     if (container) return container;
     const screen = $('screen-missions');
-    if (!screen) throw new Error('The missions screen was not found in index.html.');
+    if (!screen) throw new Error('The missions screen was not found.');
     container = el('div');
     container.id = 'missions-container';
     screen.appendChild(container);
@@ -86,329 +59,379 @@ const Missions = (() => {
   }
 
   function message(text, type = 'info') {
-    const container = getContainer();
     let node = $('mission-message');
     if (!node) {
       node = el('div', `feedback ${type}`);
       node.id = 'mission-message';
-      container.prepend(node);
+      getContainer().prepend(node);
     }
     node.textContent = text;
     node.className = `feedback ${type}`;
     node.hidden = false;
   }
 
-  function validateDecisionMission(mission) {
-    const decisions = getDecisions(mission);
-    if (!Array.isArray(decisions) || decisions.length === 0) return false;
-    const decisionIds = new Set();
-    for (const decision of decisions) {
-      const id = decisionId(decision);
-      const options = getOptions(decision);
-      if (typeof id !== 'string' || !id.trim() || decisionIds.has(id)) return false;
-      decisionIds.add(id);
-      if (!Array.isArray(options) || options.length < 2) return false;
-      const optionIds = new Set();
-      for (const option of options) {
-        const oid = optionId(option);
-        if (typeof oid !== 'string' || !oid.trim() || !optionText(option).trim() || optionIds.has(oid)) return false;
-        optionIds.add(oid);
-      }
-    }
-    return true;
+  function addHeader(panel, mission) {
+    panel.append(
+      el('div', 'eyebrow', 'STAGE 03 // INTERACTIVE INCIDENT RESPONSE'),
+      el('h2', '', mission.title),
+      el('p', 'mission-description', mission.description)
+    );
   }
 
-  function validatePhishingMission(mission) {
-    const data = mission.investigation;
-    return !!data &&
-      typeof data.senderName === 'string' &&
-      typeof data.senderAddress === 'string' &&
-      typeof data.replyTo === 'string' &&
-      typeof data.subject === 'string' &&
-      typeof data.linkLabel === 'string' &&
-      typeof data.linkDestination === 'string' &&
-      Array.isArray(data.body) &&
-      Array.isArray(data.targets) && data.targets.length > 0 &&
-      data.targets.every(target => target && typeof target.id === 'string' && typeof target.label === 'string');
+  function addBackButton(panel) {
+    panel.appendChild(button('BACK TO MISSIONS', 'btn secondary', () => {
+      if (state.loading) return;
+      state.activeMission = null;
+      renderOverview();
+    }));
   }
 
-  function validateMission(mission) {
-    if (!mission || typeof mission !== 'object' || typeof missionId(mission) !== 'string') return false;
-    return isPhishing(mission) ? validatePhishingMission(mission) : validateDecisionMission(mission);
+  function addSubmit(panel, text, handler, disabled = false) {
+    const area = el('div', 'mission-submit-area');
+    const feedback = el('div', 'feedback hidden', '');
+    feedback.id = 'mission-message';
+    const submit = button(text, 'btn primary', handler, disabled);
+    submit.id = 'mission-submit';
+    area.append(feedback, submit);
+    panel.appendChild(area);
   }
 
   function renderOverview() {
     const container = getContainer();
     container.replaceChildren();
-    const panel = el('div', 'panel');
-    panel.appendChild(el('h2', '', 'Cyber Defence Missions'));
-    panel.appendChild(el('p', '', 'Complete all three operational missions. Your decisions are evaluated and scored by the server.'));
-    const grid = el('div', 'mission-grid');
 
+    const panel = el('div', 'panel');
+    panel.append(
+      el('h2', '', 'CYBER DEFENCE MISSIONS'),
+      el('p', '', 'Complete three interactive workplace security games. Each game requires you to investigate, organise or carry out actions rather than answer multiple-choice questions.')
+    );
+
+    const grid = el('div', 'mission-grid');
     state.missions.forEach(mission => {
       const id = missionId(mission);
       const done = isCompleted(mission);
       const card = el('article', 'mission-card');
-      card.appendChild(el('h3', '', titleOf(mission)));
-      card.appendChild(el('p', '', descriptionOf(mission)));
-      card.appendChild(el('p', 'mission-status', done ? 'Mission completed' : 'Mission available'));
-      const button = el('button', done ? 'btn secondary' : 'btn primary', done ? 'COMPLETED' : 'START MISSION');
-      button.type = 'button';
-      button.disabled = done;
-      button.addEventListener('click', () => openMission(id));
-      card.appendChild(button);
+      card.append(
+        el('h3', '', mission.title),
+        el('p', '', mission.description),
+        el('p', 'mission-status', done ? 'MISSION COMPLETED' : 'MISSION AVAILABLE'),
+        button(done ? 'COMPLETED' : 'START GAME', done ? 'btn secondary' : 'btn primary', () => openMission(id), done)
+      );
       grid.appendChild(card);
     });
 
-    panel.appendChild(grid);
-    panel.appendChild(el('p', 'mission-progress', `${state.completed.size} / ${state.missions.length} missions completed`));
-    const feedback = el('div', 'feedback hidden');
-    feedback.id = 'mission-message';
-    panel.appendChild(feedback);
+    panel.append(
+      grid,
+      el('p', 'mission-progress', `${state.completed.size} / ${state.missions.length} missions completed`)
+    );
 
     if (state.missions.length && state.missions.every(isCompleted)) {
-      const next = el('button', 'btn primary', 'CONTINUE TO POST-ASSESSMENT');
-      next.type = 'button';
-      next.addEventListener('click', async () => {
+      panel.appendChild(button('CONTINUE TO POST-ASSESSMENT', 'btn primary', async () => {
         if (window.App && typeof window.App.continueToPostTest === 'function') {
           await window.App.continueToPostTest();
         } else {
           message('The post-assessment module is not available.', 'error');
         }
-      });
-      panel.appendChild(next);
+      }));
     }
+
     container.appendChild(panel);
   }
 
-    function openMission(id) {
+  function openMission(id) {
     if (state.loading) return;
     const mission = state.missions.find(item => missionId(item) === id);
     if (!mission) return message('Mission information could not be found.', 'error');
-    if (isCompleted(mission)) return message('You have already completed this mission.', 'info');
-    if (!validateMission(mission)) return message('The mission contains invalid or incomplete information.', 'error');
+    if (isCompleted(mission)) return message('This mission has already been completed.', 'info');
+
     state.activeMission = mission;
-    state.answers = Object.create(null);
+    state.sequence = Array.isArray(mission.steps) ? [...mission.steps] : [];
+    state.selectedItemId = null;
+    state.placements = Object.create(null);
     state.findings = new Set();
-    if (isPhishing(mission)) renderPhishingMission(mission);
-    else renderDecisionMission(mission);
+
+    if (mission.gameType === 'sequence') renderSequenceGame(mission);
+    else if (mission.gameType === 'classification') renderClassificationGame(mission);
+    else if (mission.gameType === 'email_investigation') renderPhishingGame(mission);
+    else message('This mission game has an unsupported configuration.', 'error');
   }
 
-  function addBackButton(panel) {
-    const back = el('button', 'btn secondary', 'BACK TO MISSIONS');
-    back.type = 'button';
-    back.addEventListener('click', () => {
-      if (state.loading) return;
-      state.activeMission = null;
-      renderOverview();
-    });
-    panel.appendChild(back);
-  }
+  // ----------------------------------------------------------
+  // GAME 1: PASSWORD BREACH - ORDER THE INCIDENT RESPONSE
+  // ----------------------------------------------------------
 
-  function addMissionHeader(panel, mission) {
-    panel.appendChild(el('h2', '', titleOf(mission)));
-    panel.appendChild(el('p', '', descriptionOf(mission)));
-  }
-
-  function addSubmitArea(panel, buttonText) {
-    const feedback = el('div', 'feedback hidden');
-    feedback.id = 'mission-message';
-    panel.appendChild(feedback);
-    const submit = el('button', 'btn primary', buttonText);
-    submit.id = 'mission-submit';
-    submit.type = 'button';
-    submit.addEventListener('click', submitMission);
-    panel.appendChild(submit);
-  }
-
-  function renderDecisionMission(mission) {
+  function renderSequenceGame(mission) {
     const container = getContainer();
     container.replaceChildren();
-    const panel = el('div', 'panel');
+    const panel = el('div', 'panel mission-game password-sequence-game');
     addBackButton(panel);
-    addMissionHeader(panel, mission);
+    addHeader(panel, mission);
+    panel.append(
+      el('div', 'game-instruction', 'INCIDENT RESPONSE SEQUENCE'),
+      el('p', '', 'The account is compromised. Arrange the response action cards into the safest order. Use the up and down controls to move each action. Then deploy your response plan.')
+    );
 
-    getDecisions(mission).forEach((decision, index) => {
-      const card = el('section', 'question-card');
-      card.appendChild(el('h3', '', `DECISION ${index + 1} OF ${getDecisions(mission).length}`));
-      card.appendChild(el('p', '', decision.prompt || decision.text || decision.scenario || ''));
-      const choices = el('div', 'mission-options');
-      getOptions(decision).forEach(option => {
-        const id = optionId(option);
-        const label = el('label', 'option');
-        const radio = document.createElement('input');
-        radio.type = 'radio';
-        radio.name = `mission-${decisionId(decision)}`;
-        radio.value = id;
-        radio.addEventListener('change', () => { state.answers[decisionId(decision)] = id; });
-        label.append(radio, el('span', '', optionText(option)));
-        choices.appendChild(label);
-      });
-      card.appendChild(choices);
-      panel.appendChild(card);
+    const list = el('ol', 'sequence-list');
+    list.id = 'sequence-list';
+
+    state.sequence.forEach((step, index) => {
+      const item = el('li', 'sequence-card');
+      item.dataset.stepId = step.id;
+      const number = el('span', 'sequence-number', String(index + 1).padStart(2, '0'));
+      const details = el('div', 'sequence-details');
+      details.append(el('strong', '', step.title), el('p', '', step.description));
+      const controls = el('div', 'sequence-controls');
+      controls.append(
+        button('↑', 'btn secondary sequence-move', () => moveSequenceStep(index, -1), index === 0),
+        button('↓', 'btn secondary sequence-move', () => moveSequenceStep(index, 1), index === state.sequence.length - 1)
+      );
+      item.append(number, details, controls);
+      list.appendChild(item);
     });
-    addSubmitArea(panel, 'SUBMIT MISSION DECISIONS');
+
+    panel.appendChild(list);
+    panel.appendChild(el('p', 'sequence-hint', 'Your response is evaluated by the incident-response system after submission.'));
+    addSubmit(panel, 'DEPLOY RESPONSE SEQUENCE', submitSequence, false);
     container.appendChild(panel);
   }
 
-  function makeEmailField(labelText, value, targetId, className = '') {
-    const wrapper = el('div', `email-field ${className}`.trim());
-    wrapper.appendChild(el('span', 'email-field-label', labelText));
-    const button = el('button', 'email-investigation-target', value);
-    button.type = 'button';
-    button.dataset.findingId = targetId;
-    button.setAttribute('aria-pressed', 'false');
-    button.addEventListener('click', () => toggleFinding(targetId, button));
-    wrapper.appendChild(button);
-    return wrapper;
+  function moveSequenceStep(index, offset) {
+    const target = index + offset;
+    if (target < 0 || target >= state.sequence.length) return;
+    [state.sequence[index], state.sequence[target]] = [state.sequence[target], state.sequence[index]];
+    renderSequenceGame(state.activeMission);
   }
 
-  function toggleFinding(id, button) {
+  async function submitSequence() {
+    if (!state.activeMission || state.loading) return;
+    await submitGame({ sequence:state.sequence.map(step => step.id) });
+  }
+
+  // ----------------------------------------------------------
+  // GAME 2: PHISHING DETECTIVE - INVESTIGATE A LIVE EMAIL
+  // ----------------------------------------------------------
+
+  function toggleFinding(id, node) {
     if (state.loading) return;
     if (state.findings.has(id)) state.findings.delete(id);
     else state.findings.add(id);
-    const selected = state.findings.has(id);
-    const panel = getContainer();
-    const matching = panel.querySelectorAll(`[data-finding-id="${CSS.escape(id)}"]`);
-    matching.forEach(node => {
-      node.classList.toggle('selected', selected);
-      node.setAttribute('aria-pressed', String(selected));
+
+    getContainer().querySelectorAll('[data-finding-id]').forEach(target => {
+      const selected = state.findings.has(target.dataset.findingId);
+      target.classList.toggle('selected', selected);
+      target.setAttribute('aria-pressed', String(selected));
     });
-    updateFindingCount();
-  }
 
-  function updateFindingCount() {
     const count = $('phishing-finding-count');
-    if (count) {
-      const total = state.findings.size;
-      count.textContent = `${total} ${total === 1 ? 'clue' : 'clues'} selected`;
-    }
+    if (count) count.textContent = `${state.findings.size} clues selected`;
+    updatePhishingSubmitState();
   }
 
-  function renderPhishingMission(mission) {
+  function makeFindingButton(label, value, id, className = 'email-investigation-target') {
+    const wrapper = el('div', 'email-field');
+    wrapper.appendChild(el('span', 'email-field-label', label));
+    const control = button(value, className, () => toggleFinding(id, control));
+    control.dataset.findingId = id;
+    control.setAttribute('aria-pressed', 'false');
+    wrapper.appendChild(control);
+    return wrapper;
+  }
+
+  function renderPhishingGame(mission) {
     const container = getContainer();
     container.replaceChildren();
-    const panel = el('div', 'panel phishing-investigation');
+    const panel = el('div', 'panel mission-game phishing-investigation');
     addBackButton(panel);
-    addMissionHeader(panel, mission);
-    panel.appendChild(el('p', 'investigation-instruction', 'Investigate the email. Click each element you believe is suspicious. You can select or deselect clues before submitting your report.'));
+    addHeader(panel, mission);
+    panel.append(
+      el('div', 'game-instruction', 'EMAIL FORENSICS // SELECT THE EVIDENCE'),
+      el('p', '', 'Inspect the message and select every element that indicates suspicious activity. Selected evidence is highlighted. You may change your selections before submitting the security report.')
+    );
 
     const data = mission.investigation;
     const email = el('article', 'phishing-email-card');
-    email.appendChild(el('div', 'email-window-bar', 'INCOMING EMAIL  •  SECURITY REVIEW'));
+    email.appendChild(el('div', 'email-window-bar', 'INCOMING EMAIL // SECURITY REVIEW'));
+
     const metadata = el('div', 'email-metadata');
-    metadata.appendChild(makeEmailField('FROM', `${data.senderName} <${data.senderAddress}>`, 'sender'));
-    metadata.appendChild(makeEmailField('REPLY-TO', data.replyTo, 'reply_to'));
-    metadata.appendChild(makeEmailField('DATE', data.date || 'Not provided', 'date'));
-    metadata.appendChild(el('div', 'email-static-field email-subject', `SUBJECT: ${data.subject}`));
+    metadata.append(
+      makeFindingButton('FROM', `${data.senderName} <${data.senderAddress}>`, 'sender'),
+      makeFindingButton('REPLY-TO', data.replyTo, 'reply_to'),
+      el('div', 'email-static-field email-subject', `SUBJECT: ${data.subject}`),
+      el('div', 'email-static-field', `DATE: ${data.date || 'Not provided'}`)
+    );
     email.appendChild(metadata);
 
     const body = el('div', 'email-body');
     (data.body || []).forEach((paragraph, index) => {
-      const target = index === 1 || index === 2 ? 'urgency' : (index === 0 ? 'greeting' : 'signature');
-      const paragraphButton = el('button', 'email-message-target', paragraph);
-      paragraphButton.type = 'button';
-      paragraphButton.dataset.findingId = target;
-      paragraphButton.setAttribute('aria-pressed', 'false');
-      paragraphButton.addEventListener('click', () => toggleFinding(target, paragraphButton));
-      body.appendChild(paragraphButton);
+      const id = index === 1 || index === 2 ? 'urgency' : (index === 0 ? 'greeting' : 'signature');
+      const target = button(paragraph, 'email-message-target', () => toggleFinding(id, target));
+      target.dataset.findingId = id;
+      target.setAttribute('aria-pressed', 'false');
+      body.appendChild(target);
     });
-    const credentials = el('button', 'email-message-target credential-target', 'The message asks you to verify your account immediately.');
-    credentials.type = 'button';
-    credentials.dataset.findingId = 'credentials';
-    credentials.setAttribute('aria-pressed', 'false');
-    credentials.addEventListener('click', () => toggleFinding('credentials', credentials));
-    body.appendChild(credentials);
-    body.appendChild(makeEmailField('LINK TEXT', data.linkLabel, 'link', 'email-link-label'));
-    body.appendChild(makeEmailField('LINK DESTINATION', data.linkDestination, 'link', 'email-link-destination'));
-    const signature = el('button', 'email-message-target email-signature', 'Regards, IT Service Desk');
-    signature.type = 'button';
-    signature.dataset.findingId = 'signature';
-    signature.setAttribute('aria-pressed', 'false');
-    signature.addEventListener('click', () => toggleFinding('signature', signature));
-    body.appendChild(signature);
+    const credential = button('The message asks you to verify your account immediately.', 'email-message-target credential-target', () => toggleFinding('credentials', credential));
+    credential.dataset.findingId = 'credentials';
+    credential.setAttribute('aria-pressed', 'false');
+    body.append(
+      credential,
+      makeFindingButton('LINK TEXT', data.linkLabel, 'link', 'email-message-target'),
+      makeFindingButton('LINK DESTINATION', data.linkDestination, 'link', 'email-message-target')
+    );
     email.appendChild(body);
     panel.appendChild(email);
 
     const targetList = el('section', 'investigation-checklist');
-    targetList.appendChild(el('h3', '', 'INVESTIGATION CLUES'));
-    targetList.appendChild(el('p', '', 'Use these clue labels as a checklist. Selecting a clue marks it for your report.'));
-    const list = el('div', 'investigation-target-grid');
+    targetList.append(
+      el('h3', '', 'EVIDENCE TAGS'),
+      el('p', '', 'Select the email elements that should be investigated. The same evidence is highlighted in the message above.')
+    );
+    const targetGrid = el('div', 'investigation-target-grid');
     data.targets.forEach(target => {
-      const button = el('button', 'investigation-target', target.label);
-      button.type = 'button';
-      button.dataset.findingId = target.id;
-      button.setAttribute('aria-pressed', 'false');
-      button.addEventListener('click', () => {
-        const all = panel.querySelectorAll(`[data-finding-id="${CSS.escape(target.id)}"]`);
-        const currentlySelected = state.findings.has(target.id);
-        if (currentlySelected) state.findings.delete(target.id);
-        else state.findings.add(target.id);
-        all.forEach(node => {
-          node.classList.toggle('selected', !currentlySelected);
-          node.setAttribute('aria-pressed', String(!currentlySelected));
-        });
-        updateFindingCount();
-      });
-      list.appendChild(button);
+      const control = button(target.label, 'investigation-target', () => toggleFinding(target.id, control));
+      control.dataset.findingId = target.id;
+      control.setAttribute('aria-pressed', 'false');
+      targetGrid.appendChild(control);
     });
-    targetList.appendChild(list);
-    const count = el('p', 'finding-count', '0 clues selected');
-    count.id = 'phishing-finding-count';
-    targetList.appendChild(count);
+    targetList.append(
+      targetGrid,
+      el('p', 'finding-count', '0 clues selected')
+    );
+    targetList.lastChild.id = 'phishing-finding-count';
     panel.appendChild(targetList);
+    addSubmit(panel, 'SUBMIT SECURITY REPORT', submitPhishing, true);
+    container.appendChild(panel);
+    updatePhishingSubmitState();
+  }
 
-    const report = el('p', 'report-instruction', 'When you have finished your investigation, submit your findings as a security report.');
-    panel.appendChild(report);
-    addSubmitArea(panel, 'SUBMIT SECURITY REPORT');
+  function updatePhishingSubmitState() {
+    const submit = $('mission-submit');
+    if (submit) submit.disabled = state.findings.size === 0 || state.loading;
+  }
+
+  async function submitPhishing() {
+    if (!state.findings.size) return message('Select at least one clue before submitting.', 'warning');
+    await submitGame({ findings:[...state.findings], response:'report' });
+  }
+
+  // ----------------------------------------------------------
+  // GAME 3: DATA GUARDIAN - CLASSIFY THE INFORMATION
+  // ----------------------------------------------------------
+
+  function renderClassificationGame(mission) {
+    const container = getContainer();
+    container.replaceChildren();
+    const panel = el('div', 'panel mission-game data-classification-game');
+    addBackButton(panel);
+    addHeader(panel, mission);
+    panel.append(
+      el('div', 'game-instruction', 'INFORMATION CLASSIFICATION'),
+      el('p', '', 'Review each workplace record. Select a record, then place it into the correct information-handling zone. You must classify every record before submitting.')
+    );
+
+    const board = el('div', 'classification-board');
+    const itemsPanel = el('section', 'classification-items');
+    itemsPanel.append(
+      el('h3', '', 'UNSORTED RECORDS'),
+      el('p', '', 'Select one record to move it.')
+    );
+
+    const items = el('div', 'classification-item-list');
+    mission.items.forEach(item => {
+      const assigned = state.placements[item.id];
+      const selected = state.selectedItemId === item.id;
+      const card = button('', `classification-item${selected ? ' selected' : ''}`, () => {
+        state.selectedItemId = state.selectedItemId === item.id ? null : item.id;
+        renderClassificationGame(mission);
+      });
+      card.append(
+        el('strong', '', item.name),
+        el('span', '', item.description),
+        el('small', '', assigned ? `PLACED: ${mission.categories.find(c => c.id === assigned)?.label || assigned}` : 'NOT CLASSIFIED')
+      );
+      card.setAttribute('aria-pressed', String(selected));
+      items.appendChild(card);
+    });
+    itemsPanel.appendChild(items);
+
+    const zones = el('section', 'classification-zones');
+    zones.append(
+      el('h3', '', 'HANDLING ZONES'),
+      el('p', '', state.selectedItemId ? 'Choose the appropriate zone for the selected record.' : 'Select a record first.')
+    );
+    const zoneGrid = el('div', 'classification-zone-grid');
+    mission.categories.forEach(category => {
+      const assignedCount = Object.values(state.placements).filter(id => id === category.id).length;
+      const zone = button('', 'classification-zone', () => assignSelectedItem(category.id), !state.selectedItemId);
+      zone.append(
+        el('strong', '', category.label),
+        el('span', '', category.description),
+        el('small', '', `${assignedCount} RECORDS PLACED`)
+      );
+      zoneGrid.appendChild(zone);
+    });
+    zones.appendChild(zoneGrid);
+    board.append(itemsPanel, zones);
+    panel.appendChild(board);
+
+    const placed = Object.keys(state.placements).length;
+    panel.appendChild(el('p', 'classification-progress', `${placed} / ${mission.items.length} RECORDS CLASSIFIED`));
+    addSubmit(panel, 'SUBMIT CLASSIFICATION', submitClassification, placed !== mission.items.length);
     container.appendChild(panel);
   }
 
-         function collectDecisionAnswers(mission) {
-    const answers = [];
-    for (const decision of getDecisions(mission)) {
-      const selectedOption = state.answers[decisionId(decision)];
-      if (typeof selectedOption !== 'string' || !getOptions(decision).some(option => optionId(option) === selectedOption)) return null;
-      answers.push({ decisionId: decisionId(decision), selectedOption });
-    }
-    return answers;
+  function assignSelectedItem(categoryId) {
+    if (!state.selectedItemId || !state.activeMission) return;
+    state.placements[state.selectedItemId] = categoryId;
+    state.selectedItemId = null;
+    renderClassificationGame(state.activeMission);
   }
 
-  async function submitMission() {
-    if (state.loading || !state.activeMission) return;
+  async function submitClassification() {
     const mission = state.activeMission;
-    const id = missionId(mission);
-    let payload;
-
-    if (isPhishing(mission)) {
-      if (!state.findings.size) return message('Select at least one clue before submitting your report.', 'warning');
-      payload = { findings: [...state.findings], response: 'report' };
-    } else {
-      payload = collectDecisionAnswers(mission);
-      if (!payload) return message('Please answer every decision before submitting.', 'warning');
+    if (!mission) return;
+    const placements = mission.items.map(item => ({
+      itemId:item.id,
+      categoryId:state.placements[item.id]
+    }));
+    if (placements.some(item => !item.categoryId)) {
+      return message('Classify every record before submitting.', 'warning');
     }
+    await submitGame({ placements });
+  }
 
+  // ----------------------------------------------------------
+  // SUBMISSION AND SERVER RESULT
+  // ----------------------------------------------------------
+
+  async function submitGame(payload) {
+    if (state.loading || !state.activeMission) return;
     state.loading = true;
     const submit = $('mission-submit');
     if (submit) {
       submit.disabled = true;
-      submit.textContent = 'EVALUATING INVESTIGATION...';
+      submit.textContent = 'EVALUATING GAME...';
     }
 
     try {
-      // API.submitMission accepts either the legacy decision array or
-      // the phishing findings object. api.js is updated in the next step.
-      const result = await API.submitMission(id, payload);
-      if (!result || typeof result !== 'object') throw new Error('The server returned an invalid mission result.');
+      const result = await API.submitMission(missionId(state.activeMission), payload);
+      if (!result || result.completed !== true ||
+          !Number.isFinite(Number(result.score)) ||
+          !Number.isFinite(Number(result.total))) {
+        throw new Error('The server returned an invalid mission result.');
+      }
+
+      const id = missionId(state.activeMission);
       state.completed.add(id);
-      state.results[id] = result;
-      if (window.App && typeof window.App.markMissionCompleted === 'function') window.App.markMissionCompleted(id, result);
-      renderResult(result, mission);
+      if (window.App && typeof window.App.markMissionCompleted === 'function') {
+        window.App.markMissionCompleted(id, result);
+      }
+      renderResult(result, state.activeMission);
     } catch (error) {
       message(error.message || 'Unable to submit this mission.', 'error');
-      if (submit) {
-        submit.disabled = false;
-        submit.textContent = 'TRY SUBMISSION AGAIN';
+      const retry = $('mission-submit');
+      if (retry) {
+        retry.disabled = false;
+        retry.textContent = 'RETRY SUBMISSION';
       }
     } finally {
       state.loading = false;
@@ -418,43 +441,39 @@ const Missions = (() => {
   function renderResult(result, mission) {
     const container = getContainer();
     container.replaceChildren();
-    const score = Number(result.score ?? result.missionScore ?? 0);
-    const maxScore = Number(result.maxScore ?? result.max_score ?? (isPhishing(mission) ? 5 : 3));
-    const percentage = Number(result.percentage ?? (maxScore > 0 ? Math.round(score / maxScore * 100) : 0));
-    const panel = el('div', 'panel');
-    panel.appendChild(el('h2', '', 'MISSION COMPLETED'));
+    const score = Number(result.score);
+    const total = Number(result.total);
+    const percentage = Number(result.percentage ?? (total ? score / total * 100 : 0));
+    const panel = el('div', 'panel mission-result');
+    panel.append(
+      el('div', 'eyebrow', 'MISSION DEBRIEF'),
+      el('h2', '', 'GAME COMPLETED'),
+      el('p', '', mission.title)
+    );
+
     const stats = el('div', 'stats-grid');
     const scoreBox = el('div', 'stat-box');
-    scoreBox.append(el('h3', '', `${score} / ${maxScore}`), el('p', '', 'Mission score'));
+    scoreBox.append(el('h3', '', `${score} / ${total}`), el('p', '', 'Correct actions'));
     const percentBox = el('div', 'stat-box');
-    percentBox.append(el('h3', '', `${percentage}%`), el('p', '', 'Performance'));
+    percentBox.append(el('h3', '', `${Math.round(percentage)}%`), el('p', '', 'Performance'));
     stats.append(scoreBox, percentBox);
     panel.appendChild(stats);
-    panel.appendChild(el('h3', '', isPhishing(mission) ? 'INVESTIGATION FEEDBACK' : 'MISSION FEEDBACK'));
+    panel.appendChild(el('h3', '', 'AFTER-ACTION REVIEW'));
 
-    const items = result.feedback || result.decisions || result.results || [];
-    if (Array.isArray(items) && items.length) {
-      items.forEach(item => {
-        const card = el('div', 'feedback');
-        const heading = item.findingId ? (item.findingId.replace(/_/g, ' ').toUpperCase()) : (item.decisionId || 'Decision');
-        card.appendChild(el('strong', '', heading));
-        const status = item.correct === true ? 'Correct identification.' : item.correct === false ? 'Review this finding.' : '';
-        if (status) card.appendChild(el('p', '', status));
-        card.appendChild(el('p', '', item.explanation || item.feedback || item.message || 'Your response has been recorded.'));
-        panel.appendChild(card);
-      });
-    } else {
-      panel.appendChild(el('p', '', 'Your decisions have been recorded by the server.'));
-    }
+    (result.feedback || []).forEach(item => {
+      const card = el('article', `mission-feedback-card ${item.correct ? 'correct' : 'review'}`);
+      const title = item.title || item.stepId || item.findingId || item.itemId || 'Mission action';
+      card.append(
+        el('strong', '', title),
+        el('p', '', item.explanation || (item.correct ? 'Correct.' : 'Review this action.'))
+      );
+      panel.appendChild(card);
+    });
 
-    const back = el('button', 'btn primary', 'RETURN TO MISSIONS');
-    back.id = 'mission-result-continue';
-    back.type = 'button';
-    back.addEventListener('click', () => {
+    panel.appendChild(button('RETURN TO MISSIONS', 'btn primary', () => {
       state.activeMission = null;
       renderOverview();
-    });
-    panel.appendChild(back);
+    }));
     container.appendChild(panel);
   }
 
@@ -462,31 +481,48 @@ const Missions = (() => {
     if (state.loading) return;
     state.loading = true;
     const container = getContainer();
-    container.replaceChildren();
-    const loading = el('div', 'panel');
-    loading.appendChild(el('p', '', 'Loading cybersecurity missions...'));
-    container.appendChild(loading);
+    container.replaceChildren(el('div', 'panel', 'Loading interactive missions...'));
 
     try {
       const response = await API.getMissions();
       const missions = Array.isArray(response) ? response : (response && Array.isArray(response.missions) ? response.missions : null);
-      if (!missions) throw new Error('The server returned an invalid missions response.');
-      if (missions.some(mission => !validateMission(mission))) throw new Error('One or more missions contain invalid information.');
+      if (!missions || missions.length !== 3) {
+        throw new Error('The server must provide exactly three interactive missions.');
+      }
+
+      const ids = new Set(missions.map(missionId));
+      if (!['password_breach', 'phishing_detective', 'data_guardian'].every(id => ids.has(id))) {
+        throw new Error('The server did not return the three required missions.');
+      }
+
+      for (const mission of missions) {
+        if (mission.gameType === 'sequence' &&
+            (!Array.isArray(mission.steps) || mission.steps.length < 3)) {
+          throw new Error('The Password Breach game is not configured correctly.');
+        }
+        if (mission.gameType === 'classification' &&
+            (!Array.isArray(mission.items) || !Array.isArray(mission.categories) ||
+             mission.items.length < 4 || mission.categories.length < 3)) {
+          throw new Error('The Data Guardian game is not configured correctly.');
+        }
+        if (mission.gameType === 'email_investigation' &&
+            (!mission.investigation || !Array.isArray(mission.investigation.targets))) {
+          throw new Error('The Phishing Detective game is not configured correctly.');
+        }
+      }
+
       state.missions = missions;
-      state.completed = new Set(missions.filter(isCompleted).map(missionId));
+      state.completed = new Set(missions.filter(mission => mission.completed === true).map(missionId));
       state.activeMission = null;
-      state.answers = Object.create(null);
-      state.findings = new Set();
       renderOverview();
     } catch (error) {
       container.replaceChildren();
       const panel = el('div', 'panel');
-      panel.append(el('h2', '', 'Unable to load missions'), el('p', '', error.message || 'An unexpected error occurred.'));
-      const retry = el('button', 'btn primary', 'TRY AGAIN');
-      retry.id = 'mission-retry';
-      retry.type = 'button';
-      retry.addEventListener('click', initialise);
-      panel.appendChild(retry);
+      panel.append(
+        el('h2', '', 'UNABLE TO LOAD MISSIONS'),
+        el('p', '', error.message || 'An unexpected error occurred.'),
+        button('TRY AGAIN', 'btn primary', initialise)
+      );
       container.appendChild(panel);
     } finally {
       state.loading = false;
@@ -496,4 +532,4 @@ const Missions = (() => {
   return { initialise, openMission };
 })();
 
-window.Missions = Missions;           
+window.Missions = Missions;

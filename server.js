@@ -288,17 +288,23 @@ const questionBank = [
 
 const missionBank = {
   password_breach: {
-    id:'password_breach', title:'PASSWORD BREACH',
-    description:'An employee account may have been compromised. Protect the account and prevent further access.',
-    decisions:[
-      {id:'PB-01',prompt:'An employee reports several unexpected MFA approval requests. What is your first response?',options:[{id:'A',text:'Approve one request to stop the notifications.'},{id:'B',text:'Reject the requests and report the suspicious activity.'},{id:'C',text:'Ignore the requests and continue working.'},{id:'D',text:'Share the MFA code with the help desk.'}],correct:'B',explanation:'Unexpected MFA requests may indicate an attempted account compromise. Reject them and report the activity.'},
-      {id:'PB-02',prompt:'The employee entered their password into a suspicious website. What should happen next?',options:[{id:'A',text:'Continue using the account while monitoring it.'},{id:'B',text:'Change it through the genuine service and follow security guidance.'},{id:'C',text:'Send the old password to IT for investigation.'},{id:'D',text:'Delete browser history and take no further action.'}],correct:'B',explanation:'Treat the password as compromised. Change it using the genuine service and report the incident.'},
-      {id:'PB-03',prompt:'Can the employee reuse the new password on another work application?',options:[{id:'A',text:'Yes, because it is now a strong password.'},{id:'B',text:'No. Use a unique password for each account and an approved manager.'},{id:'C',text:'Yes, if it is shared with their manager.'},{id:'D',text:'Yes, if one capital letter is changed.'}],correct:'B',explanation:'Unique passwords reduce the impact of a breach on another service. An approved manager helps manage them.'}
-    ]
+    id:'password_breach',
+    title:'PASSWORD BREACH',
+    description:'A work account has been compromised. Arrange the incident-response actions into the safest operational sequence before restoring access.',
+    gameType:'sequence',
+    steps:[
+      {id:'PB-CONTAIN',title:'Contain the account',description:'Restrict the compromised account and revoke active sessions to stop further access.'},
+      {id:'PB-REPORT',title:'Report the incident',description:'Notify the security or IT response team through the approved incident channel.'},
+      {id:'PB-RESET',title:'Reset the credential',description:'Reset the password through the genuine identity service using a unique credential.'},
+      {id:'PB-VERIFY',title:'Verify and restore protection',description:'Review sign-in activity, re-establish MFA and restore access only when authorised.'}
+    ],
+    correctSequence:['PB-CONTAIN','PB-REPORT','PB-RESET','PB-VERIFY']
   },
   phishing_detective: {
-    id:'phishing_detective', title:'PHISHING DETECTIVE',
+    id:'phishing_detective',
+    title:'PHISHING DETECTIVE',
     description:'Inspect the email, select the suspicious clues and report the message. Click the parts of the email that need investigation.',
+    gameType:'email_investigation',
     investigation:{
       senderName:'IT Service Desk',
       senderAddress:'support@company-security-alerts.com',
@@ -324,17 +330,35 @@ const missionBank = {
         {id:'date',label:'Message date and time',area:'date'}
       ]
     },
-    correctFindings:['sender','reply_to','link','urgency','credentials'],
-    decisions:[]
+    correctFindings:['sender','reply_to','link','urgency','credentials']
   },
   data_guardian: {
-    id:'data_guardian', title:'DATA GUARDIAN',
-    description:'Protect confidential organisational information while handling an unexpected data exposure.',
-    decisions:[
-      {id:'DG-01',prompt:'A confidential spreadsheet was sent to an external recipient by mistake. What should you do first?',options:[{id:'A',text:'Wait to see whether the recipient opens it.'},{id:'B',text:'Report the incident immediately through the approved process.'},{id:'C',text:'Delete the sent message and assume it is resolved.'},{id:'D',text:'Send the spreadsheet to another colleague for advice.'}],correct:'B',explanation:'Prompt reporting allows the organisation to assess the exposure and take containment measures.'},
-      {id:'DG-02',prompt:'A colleague requests the complete customer database but needs only a few records. What should you provide?',options:[{id:'A',text:'The complete database to avoid delays.'},{id:'B',text:'A copy sent to their personal email.'},{id:'C',text:'Only the authorised information necessary for their task.'},{id:'D',text:'The database on a personal USB drive.'}],correct:'C',explanation:'Data minimisation means providing only the information necessary for an authorised business purpose.'},
-      {id:'DG-03',prompt:'Confidential printed documents are left unattended in a shared office. What is appropriate?',options:[{id:'A',text:'Leave them where they are.'},{id:'B',text:'Photograph them to identify their owner.'},{id:'C',text:'Secure them under workplace procedure and notify the responsible team.'},{id:'D',text:'Dispose of them in an ordinary recycling bin.'}],correct:'C',explanation:'Protect unattended confidential documents from unauthorised access and report the exposure.'}
-    ]
+    id:'data_guardian',
+    title:'DATA GUARDIAN',
+    description:'Sort workplace information into the correct handling categories. Select a record, then place it in the appropriate classification zone.',
+    gameType:'classification',
+    categories:[
+      {id:'public',label:'PUBLIC',description:'Approved for unrestricted public release'},
+      {id:'internal',label:'INTERNAL',description:'For routine use within the organisation'},
+      {id:'confidential',label:'CONFIDENTIAL',description:'Restricted business or customer information'},
+      {id:'restricted',label:'RESTRICTED',description:'Highly sensitive information requiring strict controls'}
+    ],
+    items:[
+      {id:'DG-PRESS',name:'Published press release',description:'A statement already approved and published on the organisation website.'},
+      {id:'DG-ROSTER',name:'Internal staff rota',description:'A routine team schedule containing employee names and shift allocations.'},
+      {id:'DG-CUSTOMER',name:'Customer account export',description:'A file containing customer contact details and account references.'},
+      {id:'DG-PAYROLL',name:'Payroll and bank details',description:'Employee salary records, bank account details and national identifiers.'},
+      {id:'DG-POLICY',name:'Internal process guide',description:'A non-public operational guide intended for employees.'},
+      {id:'DG-KEYS',name:'Recovery codes and access secrets',description:'Authentication recovery material that could enable access to protected systems.'}
+    ],
+    correctCategories:{
+      'DG-PRESS':'public',
+      'DG-ROSTER':'internal',
+      'DG-CUSTOMER':'confidential',
+      'DG-PAYROLL':'restricted',
+      'DG-POLICY':'internal',
+      'DG-KEYS':'restricted'
+    }
   }
 };
 
@@ -424,28 +448,35 @@ function buildOrderedQuestions(rows, questionOrder, optionOrder) {
 
 function publicMission(mission) {
   const result = {
-    missionId: mission.id,
-    title: mission.title,
-    description: mission.description
+    missionId:mission.id,
+    title:mission.title,
+    description:mission.description,
+    gameType:mission.gameType
   };
 
-  if (mission.id === 'phishing_detective') {
-    result.missionType = 'email_investigation';
+  if (mission.gameType === 'email_investigation') {
     result.investigation = {
       ...mission.investigation,
-      body: [...mission.investigation.body],
-      targets: mission.investigation.targets.map(target => ({ ...target }))
+      body:[...mission.investigation.body],
+      targets:mission.investigation.targets.map(target => ({ ...target }))
     };
     return result;
   }
 
-  result.missionType = 'decision_scenarios';
-  result.decisions = mission.decisions.map(decision => ({
-    decisionId: decision.id,
-    prompt: decision.prompt,
-    options: shuffle(decision.options).map(option => ({ id: option.id, text: option.text }))
-  }));
-  return result;
+  if (mission.gameType === 'sequence') {
+    // The action cards are deliberately presented in a shuffled order.
+    // The correct sequence remains server-side.
+    result.steps = shuffle(mission.steps).map(step => ({ ...step }));
+    return result;
+  }
+
+  if (mission.gameType === 'classification') {
+    result.categories = mission.categories.map(category => ({ ...category }));
+    result.items = shuffle(mission.items).map(item => ({ ...item }));
+    return result;
+  }
+
+  throw new Error(`Unsupported mission game type: ${mission.gameType}`);
 }
 
 function createHttpError(statusCode, message) {
@@ -1095,9 +1126,31 @@ app.get('/api/v2/modules/:moduleId/checkpoints', requireSession, async (req, res
         );
       }
 
+      // Return only a completion flag for each checkpoint question.
+      // Correct-answer keys and selected options remain server-side.
+      const answeredResult = await client.query(
+        `SELECT DISTINCT question_id
+         FROM hf_checkpoint_responses
+         WHERE session_id=$1 AND is_correct=TRUE
+           AND question_id = ANY($2::text[])`,
+        [req.session.session_id, questionOrder]
+      );
+      const correctlyAnswered = new Set(
+        answeredResult.rows.map(row => row.question_id)
+      );
+
+      const orderedQuestions = buildOrderedQuestions(
+        questions.rows,
+        questionOrder,
+        optionOrder
+      ).map(question => ({
+        ...question,
+        correctlyAnswered:correctlyAnswered.has(question.questionId)
+      }));
+
       return {
         moduleId,
-        questions:buildOrderedQuestions(questions.rows, questionOrder, optionOrder)
+        questions:orderedQuestions
       };
     });
 
@@ -1285,7 +1338,7 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
     const storedDecisions = [];
     const feedback = [];
 
-    if (missionId === 'phishing_detective') {
+    if (mission.gameType === 'email_investigation') {
       const { findings, response } = req.body || {};
       const allowed = new Set(mission.investigation.targets.map(target => target.id));
 
@@ -1293,11 +1346,9 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
         return res.status(400).json({ error:'Submit the selected email findings and choose the report action.' });
       }
       if (findings.some(item => typeof item !== 'string') ||
-          new Set(findings).size !== findings.length) {
+          new Set(findings).size !== findings.length ||
+          findings.some(item => !allowed.has(item))) {
         return res.status(400).json({ error:'Finding selections must be unique valid identifiers.' });
-      }
-      if (findings.some(item => !allowed.has(item))) {
-        return res.status(400).json({ error:'One or more selected findings are invalid.' });
       }
 
       const selected = new Set(findings);
@@ -1307,7 +1358,6 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
       for (const target of mission.investigation.targets) {
         const isCorrectFinding = correct.has(target.id);
         const selectedFinding = selected.has(target.id);
-
         if (isCorrectFinding && selectedFinding) score++;
 
         storedDecisions.push({
@@ -1328,56 +1378,88 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
       const falsePositives = [...selected].filter(id => !correct.has(id)).length;
       score = Math.max(0, score - falsePositives);
       storedDecisions.push({ action:response, falsePositives });
-    } else {
-      const { decisions } = req.body || {};
 
-      if (!Array.isArray(decisions) || decisions.length !== mission.decisions.length) {
-        return res.status(400).json({ error:'Submit a decision for every mission scenario.' });
+    } else if (mission.gameType === 'sequence') {
+      const sequence = req.body && req.body.sequence;
+      const expected = mission.correctSequence;
+      const allowed = new Set(mission.steps.map(step => step.id));
+
+      if (!Array.isArray(sequence) || sequence.length !== expected.length ||
+          sequence.some(id => typeof id !== 'string' || !allowed.has(id)) ||
+          new Set(sequence).size !== expected.length) {
+        return res.status(400).json({ error:'Submit every incident-response action exactly once.' });
       }
 
-      const submittedMap = new Map();
-
-      for (const decision of decisions) {
-        if (!decision ||
-            typeof decision.decisionId !== 'string' ||
-            typeof decision.selectedOption !== 'string') {
-          throw createHttpError(400, 'Each decision must include decisionId and selectedOption.');
-        }
-        if (submittedMap.has(decision.decisionId)) {
-          throw createHttpError(400, 'Duplicate mission decisions are not allowed.');
-        }
-        submittedMap.set(decision.decisionId, decision.selectedOption);
-      }
-
-      const validIds = new Set(mission.decisions.map(decision => decision.id));
-      if (submittedMap.size !== validIds.size ||
-          [...submittedMap.keys()].some(id => !validIds.has(id))) {
-        throw createHttpError(400, 'The submitted decisions do not match this mission.');
-      }
-
-      total = mission.decisions.length;
-
-      for (const scenario of mission.decisions) {
-        const selected = submittedMap.get(scenario.id);
-        if (!scenario.options.some(option => option.id === selected)) {
-          throw createHttpError(400, `Invalid option submitted for ${scenario.id}.`);
-        }
-
-        const correct = selected === scenario.correct;
+      total = expected.length;
+      for (let index = 0; index < expected.length; index++) {
+        const selectedId = sequence[index];
+        const correct = selectedId === expected[index];
         if (correct) score++;
 
+        const step = mission.steps.find(item => item.id === selectedId);
         storedDecisions.push({
-          decisionId:scenario.id,
-          selectedOption:selected,
-          isCorrect:correct
+          position:index + 1,
+          stepId:selectedId,
+          correctPosition:correct
         });
-
         feedback.push({
-          decisionId:scenario.id,
+          stepId:selectedId,
+          title:step.title,
           correct,
-          explanation:scenario.explanation
+          expectedPosition:expected.indexOf(selectedId) + 1,
+          explanation:correct
+            ? 'This action is correctly placed in the incident-response sequence.'
+            : `This action belongs in position ${expected.indexOf(selectedId) + 1}.`
         });
       }
+
+    } else if (mission.gameType === 'classification') {
+      const placements = req.body && req.body.placements;
+      const itemIds = new Set(mission.items.map(item => item.id));
+      const categoryIds = new Set(mission.categories.map(category => category.id));
+
+      if (!Array.isArray(placements) || placements.length !== mission.items.length) {
+        return res.status(400).json({ error:'Classify every information item before submitting.' });
+      }
+
+      const submitted = new Map();
+      for (const placement of placements) {
+        if (!placement || typeof placement.itemId !== 'string' ||
+            typeof placement.categoryId !== 'string' ||
+            !itemIds.has(placement.itemId) ||
+            !categoryIds.has(placement.categoryId) ||
+            submitted.has(placement.itemId)) {
+          return res.status(400).json({ error:'The classification contains an invalid or duplicate placement.' });
+        }
+        submitted.set(placement.itemId, placement.categoryId);
+      }
+
+      total = mission.items.length;
+      for (const item of mission.items) {
+        const selectedCategory = submitted.get(item.id);
+        const correctCategory = mission.correctCategories[item.id];
+        const correct = selectedCategory === correctCategory;
+        if (correct) score++;
+
+        const category = mission.categories.find(value => value.id === correctCategory);
+        storedDecisions.push({
+          itemId:item.id,
+          selectedCategory,
+          correctCategory
+        });
+        feedback.push({
+          itemId:item.id,
+          title:item.name,
+          correct,
+          expectedCategory:category.label,
+          explanation:correct
+            ? 'Correct classification. The selected handling level matches the information sensitivity.'
+            : `This information should be classified as ${category.label}.`
+        });
+      }
+
+    } else {
+      return res.status(500).json({ error:'This mission game is not configured correctly.' });
     }
 
     const percentage = Math.round((score / total) * 100);
@@ -1416,6 +1498,7 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
       missionAttemptId:saved.mission_attempt_id,
       score,
       total,
+      maxScore:total,
       percentage,
       completed:true,
       feedback,

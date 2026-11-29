@@ -157,10 +157,23 @@ const Training = (() => {
 
   function showFeedback(message, type = 'info') {
 
-    const feedback = firstElement([
+    let feedback = firstElement([
       'training-feedback',
-      'video-feedback'
+      'video-feedback',
+      'training-video-feedback'
     ]);
+
+    if (!feedback) {
+      const container = document.querySelector('.video-container');
+      if (container) {
+        feedback = document.createElement('div');
+        feedback.id = 'training-video-feedback';
+        feedback.className = 'feedback hidden';
+        feedback.setAttribute('role', 'status');
+        feedback.setAttribute('aria-live', 'polite');
+        container.insertAdjacentElement('afterend', feedback);
+      }
+    }
 
     if (!feedback) {
       console.log(message);
@@ -178,7 +191,9 @@ const Training = (() => {
     [
       'training-feedback',
       'video-feedback',
-      'checkpoint-feedback'
+      'training-video-feedback',
+      'checkpoint-feedback',
+      'training-checkpoint-feedback'
     ].forEach(id => {
 
       const element = $(id);
@@ -195,6 +210,7 @@ const Training = (() => {
   function showCheckpointFeedback(message, type = 'info') {
 
     const feedback = firstElement([
+      'training-checkpoint-feedback',
       'checkpoint-feedback',
       'checkpoint-answer-feedback'
     ]);
@@ -793,7 +809,6 @@ const Training = (() => {
   async function handleVideoEnded() {
 
     if (
-      state.videoEnded ||
       state.completionRequestSent ||
       !state.currentModule
     ) {
@@ -830,6 +845,9 @@ const Training = (() => {
 
       state.videoCompleted = true;
 
+      const retryButton = $('training-video-retry');
+      if (retryButton) hideElement(retryButton);
+
       showFeedback(
         'Video completion recorded. Complete both checkpoint questions to finish this module.',
         'success'
@@ -854,41 +872,34 @@ const Training = (() => {
 
   function showVideoRetryButton() {
 
-    const videoContinue = firstElement([
-      'video-continue',
-      'continue-training',
-      'training-continue'
-    ]);
+    const videoContainer = document.querySelector('.video-container');
+    if (!videoContainer) return;
 
-    if (!videoContinue) return;
+    let retryButton = $('training-video-retry');
 
-    showElement(videoContinue);
+    if (!retryButton) {
+      retryButton = document.createElement('button');
+      retryButton.type = 'button';
+      retryButton.id = 'training-video-retry';
+      retryButton.className = 'btn secondary';
+      retryButton.textContent = 'RETRY VIDEO COMPLETION';
+      retryButton.addEventListener('click', async () => {
+        if (!state.videoEnded || !state.currentModule ||
+            state.completionRequestSent) return;
 
-    videoContinue.textContent =
-      'RETRY VIDEO COMPLETION';
-
-    videoContinue.disabled = false;
-
-    videoContinue.onclick = async () => {
-
-      if (!state.videoEnded || !state.currentModule) {
-        return;
-      }
-
-      videoContinue.disabled = true;
-
-      try {
-
+        retryButton.disabled = true;
         state.completionRequestSent = false;
 
-        await handleVideoEnded();
+        try {
+          await handleVideoEnded();
+        } finally {
+          retryButton.disabled = false;
+        }
+      });
+      videoContainer.insertAdjacentElement('afterend', retryButton);
+    }
 
-      } finally {
-
-        videoContinue.disabled = false;
-
-      }
-    };
+    showElement(retryButton);
   }
 
   // ==========================================================
@@ -1036,7 +1047,7 @@ const Training = (() => {
       }
     }
 
-    return 0;
+    return questions.length;
   }
 
   // ==========================================================
@@ -1085,13 +1096,14 @@ const Training = (() => {
     }
 
     const questionContainer = firstElement([
+      'training-checkpoint-question',
       'checkpoint-question',
       'checkpoint-prompt'
     ]);
 
     const optionsContainer = firstElement([
-      'checkpoint-options',
-      'checkpoint-option'
+      'training-checkpoint-options',
+      'checkpoint-options'
     ]);
 
     if (!questionContainer || !optionsContainer) {
@@ -1174,6 +1186,7 @@ const Training = (() => {
     );
 
     const submitButton = firstElement([
+      'training-checkpoint-continue',
       'checkpoint-continue',
       'checkpoint-submit-button'
     ]);
@@ -1196,6 +1209,7 @@ const Training = (() => {
   function clearCheckpointFeedback() {
 
     const feedback = firstElement([
+      'training-checkpoint-feedback',
       'checkpoint-feedback',
       'checkpoint-answer-feedback'
     ]);
@@ -1256,6 +1270,7 @@ const Training = (() => {
     const questionId = getQuestionId(question);
 
     const submitButton = firstElement([
+      'training-checkpoint-continue',
       'checkpoint-continue',
       'checkpoint-submit-button'
     ]);
@@ -1509,36 +1524,7 @@ const Training = (() => {
       ? 'CONTINUE TO MISSIONS'
       : 'NEXT TRAINING MODULE';
 
-    button.onclick = async () => {
-
-      if (!state.moduleComplete) {
-        return;
-      }
-
-      if (isLastModule) {
-
-        if (
-          window.App &&
-          typeof window.App.continueToMissions === 'function'
-        ) {
-
-          await window.App.continueToMissions();
-
-        } else {
-
-          showFeedback(
-            'The mission module is not available.',
-            'error'
-          );
-
-        }
-
-        return;
-      }
-
-      await nextModule();
-
-    };
+    // The single click handler is installed once by bindEvents().
   }
 
   // ==========================================================
@@ -1637,15 +1623,8 @@ const Training = (() => {
         return;
       }
 
-      const videoContinue = firstElement([
-        'video-continue',
-        'continue-training',
-        'training-continue'
-      ]);
-
-      if (videoContinue) {
-        hideElement(videoContinue);
-      }
+      const retryButton = $('training-video-retry');
+      if (retryButton) hideElement(retryButton);
 
       await createPlayer(module);
 
