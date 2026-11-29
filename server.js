@@ -55,121 +55,121 @@ const questionBank = [
   // PRE: baseline assessment - applied judgement, not recall
   { id:'PRE-01', type:'pre', topic:'password_security', difficulty:4,
     prompt:'A work account uses a long, unique password stored in an approved manager. A sign-in alert shows repeated attempts from an unfamiliar location, but no successful login. What is the most appropriate response?',
-    options:[{id:'A',text:"Keep the existing credential and review the alert after the next scheduled account check."},{id:'B',text:"Report the attempts and review recent sign-ins before deciding whether a credential change is needed."},{id:'C',text:"Change the password immediately but leave active sessions and account alerts unchanged."},{id:'D',text:"Ask the service desk to confirm whether the location belongs to a known company service."}], correct:'B',
+    options:[{"id":"A","text":"Record the alert, compare the source with known service locations and escalate only if the attempts continue."},{"id":"B","text":"Report the attempts and review recent sign-ins before deciding whether a credential change is needed."},{"id":"C","text":"Change the password and revoke active sessions, then review the alert details during the next account check."},{"id":"D","text":"Ask the service desk to validate the source location before taking any action on the account."}], correct:'B',
     explanation:'Repeated attempts may indicate targeting even when authentication fails. Report the activity and follow the account-security process rather than assuming the risk has ended.' },
   { id:'PRE-02', type:'pre', topic:'phishing', difficulty:4,
     prompt:'A supplier’s genuine email thread suddenly contains a revised bank account and an urgent payment deadline. The sender address is unchanged. Which action best reduces the risk of business email compromise?',
-    options:[{id:'A',text:"Reply in the existing thread and request a second confirmation of the new account details."},{id:'B',text:"Call the supplier using contact details already held and verify the change before updating records."},{id:'C',text:"Compare the new invoice with the previous one and proceed if the supplier reference matches."},{id:'D',text:"Ask the internal budget owner to confirm that the amount and payment date are expected."}], correct:'B',
+    options:[{"id":"A","text":"Reply in the existing thread, then compare the response with the supplier's previous payment instructions."},{"id":"B","text":"Call the supplier using contact details already held and verify the change before updating records."},{"id":"C","text":"Check the revised invoice against the purchase order and prior invoice history before approving the change."},{"id":"D","text":"Ask the internal budget owner to confirm the amount, due date and business reason for the revised account."}], correct:'B',
     explanation:'A legitimate mailbox or thread may be compromised. Changes to payment instructions require independent verification using contact details already held by the organisation.' },
   { id:'PRE-03', type:'pre', topic:'phishing', difficulty:4,
     prompt:'A message passes the organisation’s email banner checks and appears to come from a known colleague. It asks you to authenticate to view a shared document, but the request is unusual. What should guide your decision?',
-    options:[{id:'A',text:"Check the displayed sender name against the colleague directory before opening the document."},{id:'B',text:"Open the link in the normal work browser and rely on the organisation security warning."},{id:'C',text:"Contact the colleague through a known separate channel to confirm the unexpected sign-in request."},{id:'D',text:"Forward the email to the team and proceed if nobody recognises a problem with it."}], correct:'C',
+    options:[{"id":"A","text":"Compare the sender address and display name with the colleague directory, then inspect the document details."},{"id":"B","text":"Open the link from a managed device and rely on the organisation's browser and email warnings."},{"id":"C","text":"Contact the colleague through a known separate channel to confirm the unexpected sign-in request."},{"id":"D","text":"Ask the team lead whether the colleague normally shares documents using this service before proceeding."}], correct:'C',
     explanation:'Email filtering and familiar sender details reduce neither risk to zero nor the possibility of a compromised account. Unusual authentication requests require independent verification.' },
   { id:'PRE-04', type:'pre', topic:'data_handling', difficulty:4,
     prompt:'A project folder contains customer records and general project documents. A temporary contractor needs the project documents for three days. What is the soundest access decision?',
-    options:[{id:'A',text:"Grant access to the project folder and ask the contractor to use only relevant documents."},{id:'B',text:"Create a separate folder with required documents and grant time-limited access to the contractor."},{id:'C',text:"Provide the full folder temporarily and review the access list when the contract ends."},{id:'D',text:"Send the documents through the approved email system and ask the contractor to delete them."}], correct:'B',
+    options:[{"id":"A","text":"Grant access to the existing project folder with an expiry date and ask the contractor to avoid customer records."},{"id":"B","text":"Create a separate folder with required documents and grant time-limited access to the contractor."},{"id":"C","text":"Share the complete folder using named access, download restrictions and an expiry matching the contract."},{"id":"D","text":"Send the required documents through approved email and rely on the contractor's deletion confirmation."}], correct:'B',
     explanation:'Least privilege and data minimisation require access to only the information needed for the task, with appropriate scope and duration.' },
   { id:'PRE-05', type:'pre', topic:'data_handling', difficulty:4,
     prompt:'You are preparing a report for an external meeting. The report contains customer identifiers in an appendix that are not needed by attendees. What should you do before sharing it?',
-    options:[{id:'A',text:"Remove the appendix and inspect the remaining report for unnecessary content and file metadata."},{id:'B',text:"Keep the appendix but restrict the report to the meeting attendees and approved partner domain."},{id:'C',text:"Replace names with initials and retain the remaining customer details for context."},{id:'D',text:"Convert the report to PDF and share it through the organisation approved platform."}], correct:'A',
+    options:[{"id":"A","text":"Remove the appendix and inspect the remaining report for unnecessary content and file metadata."},{"id":"B","text":"Retain the appendix but restrict the report to named attendees and the approved partner domain."},{"id":"C","text":"Replace direct identifiers with initials and review whether the remaining details are necessary for the meeting."},{"id":"D","text":"Convert the report to PDF, check its permissions and share it through the approved platform."}], correct:'A',
     explanation:'Share only information required for the stated purpose. Review the complete file, including appendices and metadata, rather than relying on format conversion or partial masking.' },
   { id:'PRE-06', type:'pre', topic:'password_security', difficulty:4,
     prompt:'You approve an MFA request after a caller claiming to be IT says it is part of a routine account check. You then realise you did not initiate a sign-in. What is the priority?',
-    options:[{id:'A',text:"End the call and monitor account alerts before deciding whether the approval needs reporting."},{id:'B',text:"Report the approval immediately and follow the established process to secure the account."},{id:'C',text:"Change the password through the genuine service and report the call if another prompt appears."},{id:'D',text:"Contact the caller through the organisation directory to confirm the support request."}], correct:'B',
+    options:[{"id":"A","text":"End the call, reject any further prompts and check account activity before deciding whether to report the approval."},{"id":"B","text":"Report the approval immediately and follow the established process to secure the account."},{"id":"C","text":"Change the password through the genuine service, then contact support if another unexpected prompt appears."},{"id":"D","text":"Verify the caller through the staff directory and ask the service desk whether the approval was expected."}], correct:'B',
     explanation:'The approval may have authorised an attacker. Stop interacting with the caller, report promptly and follow the organisation’s account-compromise procedure.' },
 
   // POST: equivalent coverage and cognitive demand, different contexts
   { id:'POST-01', type:'post', topic:'password_security', difficulty:4,
     prompt:'A team member has access to a shared service account. The service now supports named user accounts and MFA, but migration will take planning. What is the best approach?',
-    options:[{id:'A',text:"Keep the shared account and rotate its password whenever a team member changes role."},{id:'B',text:"Plan individual accounts with appropriate permissions and MFA, controlling the shared account meanwhile."},{id:'C',text:"Retain the shared account but record each user and access time in a team register."},{id:'D',text:"Limit the password to the team lead and have that person manage requests from colleagues."}], correct:'B',
+    options:[{"id":"A","text":"Retain the shared account temporarily, rotate its password on role changes and review its access list monthly."},{"id":"B","text":"Plan individual accounts with appropriate permissions and MFA, controlling the shared account meanwhile."},{"id":"C","text":"Keep the shared account but record each user's access and require the team lead to approve each session."},{"id":"D","text":"Restrict the shared password to the team lead and have that person perform tasks on behalf of colleagues."}], correct:'B',
     explanation:'Individual identities improve accountability and allow access to be managed per person. Any transition should maintain controlled access until migration is complete.' },
   { id:'POST-02', type:'post', topic:'phishing', difficulty:4,
     prompt:'A calendar invitation from an external address contains a link to review a document. The meeting is expected, but the organiser’s address differs slightly from the address used previously. What is the safest next step?',
-    options:[{id:'A',text:"Accept the invitation and check the document title before entering any account details."},{id:'B',text:"Open the link from a managed device and review the destination shown by the browser."},{id:'C',text:"Confirm the invitation with the organiser through a previously known contact route."},{id:'D',text:"Ask the organiser to resend the invitation and compare the sender details in both copies."}], correct:'C',
+    options:[{"id":"A","text":"Accept the invitation, inspect the document title and check the sign-in page before entering credentials."},{"id":"B","text":"Open the link from a managed device and compare its destination with the service's usual sign-in address."},{"id":"C","text":"Confirm the invitation with the organiser through a previously known contact route."},{"id":"D","text":"Ask the organiser to resend the invitation and compare the sender and reply-to details in both copies."}], correct:'C',
     explanation:'Context that seems familiar can be copied. Verify the changed sender identity and unexpected link independently.' },
   { id:'POST-03', type:'post', topic:'phishing', difficulty:4,
     prompt:'A finance employee receives an email from a regular executive account requesting an exception to a payment control. The request is plausible and well written, but unusually urgent. What should happen?',
-    options:[{id:'A',text:"Process the request if the sender account and writing style match earlier instructions."},{id:'B',text:"Follow the normal approval route and independently verify the unusual payment exception."},{id:'C',text:"Reply in the existing thread and wait for the executive to confirm the deadline."},{id:'D',text:"Ask another finance employee to review the request before using the exception process."}], correct:'B',
+    options:[{"id":"A","text":"Check the sender's previous payment instructions and proceed if the requested exception is consistent with them."},{"id":"B","text":"Follow the normal approval route and independently verify the unusual payment exception."},{"id":"C","text":"Reply in the existing thread and request a written confirmation of the deadline before using the exception."},{"id":"D","text":"Ask another finance employee to review the request and approve it if the business rationale is reasonable."}], correct:'B',
     explanation:'Compromised accounts can produce convincing messages. Urgency and familiarity do not replace established financial approval and independent verification.' },
   { id:'POST-04', type:'post', topic:'data_handling', difficulty:4,
     prompt:'An external consultant needs to analyse a limited set of customer cases. The approved sharing platform supports expiry dates and download restrictions. Which arrangement is most appropriate?',
-    options:[{id:'A',text:"Share the full dataset with the consultant and restrict access to the contract period."},{id:'B',text:"Provide only authorised records through named access with suitable restrictions and an expiry."},{id:'C',text:"Send a password-protected export to the consultant using their business email address."},{id:'D',text:"Create a restricted link for the consultant and ask them to remove local copies afterwards."}], correct:'B',
+    options:[{"id":"A","text":"Share the full dataset through the approved platform with named access, download restrictions and an expiry."},{"id":"B","text":"Provide only authorised records through named access with suitable restrictions and an expiry."},{"id":"C","text":"Send a password-protected export to the consultant's verified business email and share the password separately."},{"id":"D","text":"Create a restricted link to the required records and ask the consultant to confirm deletion after analysis."}], correct:'B',
     explanation:'Use approved sharing controls, minimise the data disclosed, restrict access to the verified recipient and limit access duration.' },
   { id:'POST-05', type:'post', topic:'data_handling', difficulty:4,
     prompt:'A colleague asks you to export a customer list to a personal device to complete work while travelling. The colleague is authorised to view the records. What should you consider?',
-    options:[{id:'A',text:"Allow the export because the colleague already has permission to view the customer records."},{id:'B',text:"Use the device if it has encryption enabled and the colleague agrees to protect the file."},{id:'C',text:"Check device and transfer approval; otherwise use the organisation authorised remote-access method."},{id:'D',text:"Remove direct names from the export and allow the colleague to use the personal device."}], correct:'C',
+    options:[{"id":"A","text":"Allow the export after confirming the colleague's access rights and recording the business reason for travel."},{"id":"B","text":"Use the device if encryption is enabled, screen locking is active and the colleague agrees to protect the file."},{"id":"C","text":"Check device and transfer approval; otherwise use the organisation-authorised remote-access method."},{"id":"D","text":"Remove direct identifiers from the export and allow local storage if the colleague can delete it afterwards."}], correct:'C',
     explanation:'Permission to access information does not automatically authorise storage on an unmanaged device. Follow approved device and data-transfer controls.' },
   { id:'POST-06', type:'post', topic:'password_security', difficulty:4,
     prompt:'A password manager identifies that a password was reused on a third-party service involved in a breach. The work account has MFA enabled. What is the best response?',
-    options:[{id:'A',text:"Keep the work password because MFA is enabled and there are no suspicious sign-in records."},{id:'B',text:"Replace the reused work password with a unique one and review relevant account activity."},{id:'C',text:"Change only the third-party password and monitor the work account for unusual activity."},{id:'D',text:"Reset the work password at the next scheduled review and retain the current MFA settings."}], correct:'B',
+    options:[{"id":"A","text":"Keep the work password because MFA is enabled, then review sign-in activity for any unfamiliar access."},{"id":"B","text":"Replace the reused work password with a unique one and review relevant account activity."},{"id":"C","text":"Change only the third-party password and ask the service desk to monitor the work account for alerts."},{"id":"D","text":"Schedule a work-password reset and retain the current MFA settings unless suspicious activity is detected."}], correct:'B',
     explanation:'Reused credentials may be tested against other services. Replace the exposed work password with a unique one and review account activity; MFA is an additional control, not a reason to ignore exposure.' },
 
   // FINAL: integrated workplace scenarios requiring applied judgement
   { id:'FINAL-01', type:'final', topic:'password_security', difficulty:5,
     prompt:'A sign-in log shows a successful login to your account from an unfamiliar location, followed by a legitimate login from your usual device. You did not travel or use a VPN. What should you do first?',
-    options:[{id:'A',text:"Record the unfamiliar location and wait for the security team to contact you about the alert."},{id:'B',text:"Report suspected compromise promptly and follow the approved process to secure the account."},{id:'C',text:"Change the password through the genuine service and review the alert at the end of the day."},{id:'D',text:"Ask the service desk whether the location is recognised before taking further account action."}], correct:'B',
+    options:[{"id":"A","text":"Record the unfamiliar location, check whether a corporate service used it and report if the sign-in remains unexplained."},{"id":"B","text":"Report suspected compromise promptly and follow the approved process to secure the account."},{"id":"C","text":"Change the password and revoke active sessions, then wait for the next security alert before reporting."},{"id":"D","text":"Ask the service desk to identify the location first, then decide whether account containment is necessary."}], correct:'B',
     explanation:'An unexplained successful sign-in is a potential compromise. Prompt reporting and the approved containment process are more important than waiting for further symptoms.' },
   { id:'FINAL-02', type:'final', topic:'phishing', difficulty:5,
     prompt:'A message from a known manager requests a confidential file. The display name and signature match previous messages, but the reply-to address is external and the deadline is unusually short. What is the strongest response?',
-    options:[{id:'A',text:"Send a copy with customer identifiers removed while the sender identity is being checked."},{id:'B',text:"Reply to the external address and request confirmation before sharing the confidential file."},{id:'C',text:"Pause disclosure, verify through a known independent channel and report the suspicious indicators."},{id:'D',text:"Ask the manager assistant to confirm the request using the same email conversation."}], correct:'C',
+    options:[{"id":"A","text":"Send a version with direct identifiers removed while the sender's identity is being checked."},{"id":"B","text":"Reply to the external address and request confirmation before sharing the confidential file."},{"id":"C","text":"Pause disclosure, verify through a known independent channel and report the suspicious indicators."},{"id":"D","text":"Ask the manager's assistant to confirm the request using the existing email conversation."}], correct:'C',
     explanation:'Display names and signatures can be copied, and reply-to manipulation can redirect communication. Verify independently before disclosing confidential information.' },
   { id:'FINAL-03', type:'final', topic:'data_handling', difficulty:5,
     prompt:'A department requests a dataset for trend analysis. Direct identifiers are not required, but the source file contains names, contact details and case notes. What is the most appropriate preparation?',
-    options:[{id:'A',text:"Send the source file because the department has an approved business reason for the analysis."},{id:'B',text:"Remove names and contact details but retain case notes to preserve the analytical context."},{id:'C',text:"Prepare the minimum authorised dataset and assess whether remaining fields can identify people."},{id:'D',text:"Move the original file to a restricted folder and provide the department with controlled access."}], correct:'C',
+    options:[{"id":"A","text":"Provide the source file in a restricted workspace because the department has an approved business purpose."},{"id":"B","text":"Remove names and contact details, then retain the case notes to preserve analytical context."},{"id":"C","text":"Prepare the minimum authorised dataset and assess whether remaining fields can identify people."},{"id":"D","text":"Create a copy with direct identifiers masked and rely on access controls to prevent wider disclosure."}], correct:'C',
     explanation:'Purpose limitation and data minimisation require reducing information to what the analysis needs. Removing names alone may not prevent re-identification from other fields.' },
   { id:'FINAL-04', type:'final', topic:'phishing', difficulty:5,
     prompt:'You receive an unexpected shared-file notification from a cloud service used by your organisation. The notification is technically plausible, but you were not expecting the file and the link requests a fresh sign-in. What should you do?',
-    options:[{id:'A',text:"Open the link on a managed device and check whether the browser blocks the destination."},{id:'B',text:"Reply to the notification asking the sender to confirm that the document was shared."},{id:'C',text:"Navigate independently to the known service, check for the share and report the unexpected notice."},{id:'D',text:"Check the sender address and document title before deciding whether the sign-in is necessary."}], correct:'C',
+    options:[{"id":"A","text":"Open the link on a managed device and check whether the browser blocks the destination before signing in."},{"id":"B","text":"Reply to the notification and ask the named sender to confirm that the document was shared."},{"id":"C","text":"Navigate independently to the known service, check for the share and report the unexpected notice."},{"id":"D","text":"Compare the sender address and document title with previous notifications before deciding whether to sign in."}], correct:'C',
     explanation:'A plausible notification can be imitated. Navigate independently to the trusted service rather than authenticating through an unexpected message link.' },
   { id:'FINAL-05', type:'final', topic:'password_security', difficulty:5,
     prompt:'An attacker repeatedly triggers MFA prompts while a user is working. A caller then offers to stop the prompts if the user reads out a verification code. What should the user do?',
-    options:[{id:'A',text:"Ask the caller to send a service ticket number before deciding whether to approve the prompt."},{id:'B',text:"Reject prompts you did not initiate, disclose no codes and report through a trusted support route."},{id:'C',text:"Wait for the prompts to stop and then change the password without contacting the service desk."},{id:'D',text:"Approve the latest request only after checking whether the caller appears in the staff directory."}], correct:'B',
+    options:[{"id":"A","text":"Ask the caller to provide a service ticket number and verify it before responding to the MFA prompt."},{"id":"B","text":"Reject prompts you did not initiate, disclose no codes and report through a trusted support route."},{"id":"C","text":"Wait for the prompts to stop, then change the password and monitor the account for further requests."},{"id":"D","text":"Check the caller's name in the staff directory and ask them to confirm the authentication request."}], correct:'B',
     explanation:'This combines MFA fatigue with social engineering. Never disclose codes or approve unsolicited requests; report and secure the account through trusted channels.' },
   { id:'FINAL-06', type:'final', topic:'data_handling', difficulty:5,
     prompt:'A removable drive is found in a restricted office. A label identifies a department, but no owner is known. A colleague suggests checking its contents on an isolated workstation. What is the correct action for a non-technical employee?',
-    options:[{id:'A',text:"Connect it to a work computer after checking that endpoint protection is active and updated."},{id:'B',text:"Give it to authorised IT or security staff without connecting it or inspecting its contents."},{id:'C',text:"Ask the named department to identify the drive and confirm whether it can be opened safely."},{id:'D',text:"Use a personal computer offline to check the contents before handing it to the IT team."}], correct:'B',
+    options:[{"id":"A","text":"Connect it to a managed computer with current endpoint protection and avoid opening unfamiliar files."},{"id":"B","text":"Give it to authorised IT or security staff without connecting it or inspecting its contents."},{"id":"C","text":"Ask the named department to identify the drive and confirm whether its contents are expected."},{"id":"D","text":"Use a personal computer offline to identify the owner before handing the drive to IT."}], correct:'B',
     explanation:'Unknown removable media should be handled by authorised personnel under the organisation’s procedure. Employees should not attempt their own inspection.' },
   { id:'FINAL-07', type:'final', topic:'phishing', difficulty:5,
     prompt:'A supplier’s mailbox is suspected to be compromised. You have received an invoice change request from that mailbox, and a payment is scheduled today. Which action best protects the organisation?',
-    options:[{id:'A',text:"Pause the payment change, alert the appropriate team and verify through an established contact route."},{id:'B',text:"Reply to the supplier mailbox requesting a second message with the updated payment information."},{id:'C',text:"Ask the budget owner to approve the revised details because the invoice is due today."},{id:'D',text:"Make a small test payment to the new account and wait for supplier confirmation."}], correct:'A',
+    options:[{"id":"A","text":"Pause the payment change, alert the appropriate team and verify through an established contact route."},{"id":"B","text":"Reply to the supplier mailbox requesting a second message with the updated payment information."},{"id":"C","text":"Ask the budget owner to approve the revised details because the invoice is due today."},{"id":"D","text":"Make a small test payment to the new account and wait for the supplier to confirm receipt."}], correct:'A',
     explanation:'Once compromise is suspected, messages from that mailbox cannot independently validate payment instructions. Pause the change and use an established out-of-band verification process.' },
   { id:'FINAL-08', type:'final', topic:'data_handling', difficulty:5,
     prompt:'You discover that a restricted report was uploaded to a collaboration space with link access enabled. You do not know whether anyone outside the intended group opened it. What should you do?',
-    options:[{id:'A',text:"Delete the file and recreate it in a restricted folder without notifying other teams."},{id:'B',text:"Report the possible exposure promptly and follow containment steps while preserving relevant details."},{id:'C',text:"Remove link access and wait for the collaboration platform to confirm that nobody opened it."},{id:'D',text:"Contact the intended recipients to establish whether they forwarded the link before reporting."}], correct:'B',
+    options:[{"id":"A","text":"Remove the file and recreate it in a restricted folder, then check whether the link remains accessible."},{"id":"B","text":"Report the possible exposure promptly and follow containment steps while preserving relevant details."},{"id":"C","text":"Disable link access and wait for the platform to confirm whether anyone outside the group opened it."},{"id":"D","text":"Contact the intended recipients to establish whether they forwarded the link before escalating the issue."}], correct:'B',
     explanation:'Potential exposure should be reported promptly. The response team can restrict access, assess logs and determine whether further action is required.' },
   { id:'FINAL-09', type:'final', topic:'password_security', difficulty:5,
     prompt:'A team is using a shared password for a low-impact application. The team argues that the account contains no sensitive records. Which recommendation is most defensible?',
-    options:[{id:'A',text:"Retain the shared password and review the account membership at the next quarterly access check."},{id:'B',text:"Use individual accounts where available; otherwise apply an approved managed credential process."},{id:'C',text:"Keep one shared password but store it in a team document with restricted permissions."},{id:'D',text:"Give the password to the team lead and require colleagues to request access when needed."}], correct:'B',
+    options:[{"id":"A","text":"Retain the shared password, rotate it quarterly and review membership during the next access check."},{"id":"B","text":"Use individual accounts where available; otherwise apply an approved managed credential process."},{"id":"C","text":"Keep one shared password in a restricted team document and record who retrieves it for each task."},{"id":"D","text":"Limit the password to the team lead and require colleagues to request access when the application is needed."}], correct:'B',
     explanation:'Low impact does not remove accountability or credential-reuse risks. Prefer individual identities; where technically unavailable, use an organisation-approved controlled alternative.' },
   { id:'FINAL-10', type:'final', topic:'data_handling', difficulty:5,
     prompt:'You are asked to discuss a customer incident during a video call from a shared public workspace. Participants are authorised, but people nearby may hear the conversation and see your screen. What is the best decision?',
-    options:[{id:'A',text:"Continue with headphones and avoid saying customer names while discussing the incident."},{id:'B',text:"Share only the relevant application window and hide the customer reference from the screen."},{id:'C',text:"Move to a private setting and use approved meeting and screen-sharing controls before discussion."},{id:'D',text:"Use initials during the call and send the full case details to attendees afterwards."}], correct:'C',
+    options:[{"id":"A","text":"Continue with headphones, avoid customer names and position the screen away from people nearby."},{"id":"B","text":"Share only the relevant application window and hide the customer reference from the visible screen."},{"id":"C","text":"Move to a private setting and use approved meeting and screen-sharing controls before discussion."},{"id":"D","text":"Use initials during the call and send the full case details to authorised attendees afterwards."}], correct:'C',
     explanation:'Authorised meeting participants do not eliminate the risk of disclosure to bystanders. Protect spoken information and screen content in a private setting.' },
 
   // CHECKPOINTS: two applied questions per module; assessed, with feedback on submission
   { id:'CP-PASS-01', type:'checkpoint', module:'password_security', topic:'password_security', difficulty:4,
     prompt:'A user reports a password-manager alert that a credential used for a work service appears in a third-party breach. The work account has not shown suspicious activity. Which response is most appropriate?',
-    options:[{id:'A',text:"Wait for an unsuccessful sign-in alert before changing the credential used for the work service."},{id:'B',text:"Replace the exposed work credential through the genuine service and review account activity."},{id:'C',text:"Change the third-party password and retain the work password if it is unique to that service."},{id:'D',text:"Ask the service desk to confirm the breach before making any changes to the work account."}], correct:'B',
+    options:[{"id":"A","text":"Wait for an unsuccessful sign-in alert before changing the credential used for the work service."},{"id":"B","text":"Replace the exposed work credential through the genuine service and review account activity."},{"id":"C","text":"Change the third-party password and retain the work password if it is recorded as unique."},{"id":"D","text":"Ask the service desk to confirm the breach before changing the work credential or reviewing access."}], correct:'B',
     explanation:'A breached or reused credential should be treated as exposed. Replace it safely and review the account; do not wait for proof of misuse.' },
   { id:'CP-PASS-02', type:'checkpoint', module:'password_security', topic:'password_security', difficulty:4,
     prompt:'A user receives repeated MFA prompts and then a call from someone claiming to be the service desk. The caller asks the user to approve one prompt to clear the queue. What should the user do?',
-    options:[{id:'A',text:"Ask the caller to verify the employee number before deciding whether to approve the prompt."},{id:'B',text:"Reject unsolicited prompts, share no codes and report through a known support channel."},{id:'C',text:"Remain on the call but ignore the prompts until the caller explains the authentication activity."},{id:'D',text:"Approve one prompt after the caller confirms the service desk ticket reference."}], correct:'B',
+    options:[{"id":"A","text":"Ask the caller to verify the employee number and ticket reference before deciding whether to approve."},{"id":"B","text":"Reject unsolicited prompts, share no codes and report through a known support channel."},{"id":"C","text":"Remain on the call, ignore the prompts and ask the caller to explain the authentication activity."},{"id":"D","text":"Approve one prompt only after the caller confirms the service desk ticket reference."}], correct:'B',
     explanation:'This is consistent with MFA fatigue and social engineering. Do not approve a sign-in you did not initiate or rely on the caller’s identity claim.' },
   { id:'CP-PHISH-01', type:'checkpoint', module:'phishing', topic:'phishing', difficulty:4,
     prompt:'A known colleague sends a cloud-document link from their usual account. The message asks you to re-authenticate, but the colleague is currently on leave. What is the safest response?',
-    options:[{id:'A',text:"Open the document from the familiar account and check its contents before signing in."},{id:'B',text:"Verify the request through a separate trusted route and report it if it was not sent."},{id:'C',text:"Reply to the same email thread and wait for a response before using the document link."},{id:'D',text:"Ask another team member to open the document and confirm whether it appears genuine."}], correct:'B',
+    options:[{"id":"A","text":"Open the document from the familiar account and inspect its contents before entering credentials."},{"id":"B","text":"Verify the request through a separate trusted route and report it if it was not sent."},{"id":"C","text":"Reply to the same email thread and wait for a response before using the document link."},{"id":"D","text":"Ask another team member to open the document and confirm whether the page appears genuine."}], correct:'B',
     explanation:'A known account may be compromised or misused. Verify unexpected requests independently, especially where context is inconsistent.' },
   { id:'CP-PHISH-02', type:'checkpoint', module:'phishing', topic:'phishing', difficulty:4,
     prompt:'A message contains no obvious spelling errors and uses the correct company logo. Its link redirects to a domain that differs from the organisation’s normal sign-in domain. What should you conclude?',
-    options:[{id:'A',text:"Trust the message if the organisation logo and writing style match previous notifications."},{id:'B',text:"Treat the domain mismatch as a warning; do not sign in and verify through a trusted route."},{id:'C',text:"Check for HTTPS and a browser padlock before entering the organisation credentials."},{id:'D',text:"Confirm that the message reached the work mailbox before deciding whether to open it."}], correct:'B',
+    options:[{"id":"A","text":"Trust the message if the organisation logo, spelling and writing style match previous notifications."},{"id":"B","text":"Treat the domain mismatch as a warning; do not sign in and verify through a trusted route."},{"id":"C","text":"Check for HTTPS and a browser padlock before entering the organisation credentials."},{"id":"D","text":"Confirm that the message reached the work mailbox and that the document name is expected."}], correct:'B',
     explanation:'Branding, spelling and HTTPS do not establish legitimacy. A mismatched destination is a reason to stop and verify through a trusted route.' },
   { id:'CP-DATA-01', type:'checkpoint', module:'data_handling', topic:'data_handling', difficulty:4,
     prompt:'A manager authorises a report for an external partner. The report includes an appendix with personal data that is not relevant to the partner’s task. What should you do?',
-    options:[{id:'A',text:"Send the approved report unchanged because the external partner is an authorised recipient."},{id:'B',text:"Remove the unnecessary appendix, review the remaining content and use approved sharing controls."},{id:'C',text:"Password-protect the complete report and send the password through the same email thread."},{id:'D',text:"Replace customer names with initials and share the report through a public access link."}], correct:'B',
+    options:[{"id":"A","text":"Send the approved report unchanged because the external partner is an authorised recipient."},{"id":"B","text":"Remove the unnecessary appendix, review the remaining content and use approved sharing controls."},{"id":"C","text":"Password-protect the complete report and send the password through a separate communication channel."},{"id":"D","text":"Replace customer names with initials and share the report through a restricted access link."}], correct:'B',
     explanation:'Authorisation to share a report does not justify disclosing irrelevant personal data. Minimise the content and apply approved sharing controls.' },
   { id:'CP-DATA-02', type:'checkpoint', module:'data_handling', topic:'data_handling', difficulty:4,
     prompt:'A colleague requests access to a folder for a short assignment. The folder contains both required project material and unrelated restricted records. What is the correct access decision?',
-    options:[{id:'A',text:"Grant temporary access to the full folder and remove the permission when the assignment ends."},{id:'B',text:"Provide a controlled location with only authorised material and access limited to the task period."},{id:'C',text:"Send a copy of the folder and ask the colleague to remove files outside the assignment scope."},{id:'D',text:"Grant folder access and identify the restricted records that the colleague should avoid opening."}], correct:'B',
+    options:[{"id":"A","text":"Grant temporary access to the full folder and remove the permission when the assignment ends."},{"id":"B","text":"Provide a controlled location with only authorised material and access limited to the task period."},{"id":"C","text":"Send a copy of the folder and ask the colleague to remove files outside the assignment scope."},{"id":"D","text":"Grant folder access and identify the restricted records that the colleague should avoid opening."}], correct:'B',
     explanation:'Least privilege applies to temporary work as well. Scope access to the required material and duration rather than relying on the user to avoid unrelated records.' }
 ];
 
@@ -1243,32 +1243,41 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
       }
 
       const selected = new Set(findings);
-      const correct = new Set(mission.correctFindings);
-      total = correct.size;
+      const correctFindings = new Set(mission.correctFindings);
+      total = mission.investigation.targets.length;
 
       for (const target of mission.investigation.targets) {
-        const isCorrectFinding = correct.has(target.id);
+        const shouldSelect = correctFindings.has(target.id);
         const selectedFinding = selected.has(target.id);
-        if (isCorrectFinding && selectedFinding) score++;
+        const correct = selectedFinding === shouldSelect;
+        if (correct) score++;
+
+        const explanation = phishingFindingExplanation(target.id);
+        const mistake = correct ? null : (shouldSelect
+          ? 'You missed a suspicious indicator.'
+          : 'You flagged an element that is not, by itself, a reliable phishing indicator.');
+        const consequence = correct ? null : (shouldSelect
+          ? phishingMissConsequence(target.id)
+          : 'False alarms create investigation noise, consume response time and can make employees less attentive to genuine warnings.');
 
         storedDecisions.push({
           findingId:target.id,
           selected:selectedFinding,
-          isCorrectFinding
+          isCorrectFinding:shouldSelect,
+          correct
         });
-
         feedback.push({
           findingId:target.id,
+          title:target.label,
           identified:selectedFinding,
-          correctFinding:isCorrectFinding,
-          correct:selectedFinding === isCorrectFinding,
-          explanation:phishingFindingExplanation(target.id)
+          correctFinding:shouldSelect,
+          correct,
+          explanation,
+          mistake,
+          consequence
         });
       }
-
-      const falsePositives = [...selected].filter(id => !correct.has(id)).length;
-      score = Math.max(0, score - falsePositives);
-      storedDecisions.push({ action:response, falsePositives });
+      storedDecisions.push({ action:response });
 
     } else if (mission.gameType === 'sequence') {
       const sequence = req.body && req.body.sequence;
@@ -1284,23 +1293,33 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
       total = expected.length;
       for (let index = 0; index < expected.length; index++) {
         const selectedId = sequence[index];
+        const expectedPosition = expected.indexOf(selectedId) + 1;
         const correct = selectedId === expected[index];
         if (correct) score++;
 
         const step = mission.steps.find(item => item.id === selectedId);
+        const mistake = correct ? null
+          : `You placed this action at position ${index + 1}; it belongs at position ${expectedPosition}.`;
+        const consequence = correct ? null
+          : sequenceConsequence(selectedId, index + 1, expectedPosition);
+
         storedDecisions.push({
           position:index + 1,
           stepId:selectedId,
-          correctPosition:correct
+          correctPosition:correct,
+          expectedPosition
         });
         feedback.push({
           stepId:selectedId,
           title:step.title,
           correct,
-          expectedPosition:expected.indexOf(selectedId) + 1,
+          selectedPosition:index + 1,
+          expectedPosition,
           explanation:correct
             ? 'This action is correctly placed in the incident-response sequence.'
-            : `This action belongs in position ${expected.indexOf(selectedId) + 1}.`
+            : `This action belongs in position ${expectedPosition}.`,
+          mistake,
+          consequence
         });
       }
 
@@ -1327,25 +1346,35 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
 
       total = mission.items.length;
       for (const item of mission.items) {
-        const selectedCategory = submitted.get(item.id);
-        const correctCategory = mission.correctCategories[item.id];
-        const correct = selectedCategory === correctCategory;
+        const selectedCategoryId = submitted.get(item.id);
+        const correctCategoryId = mission.correctCategories[item.id];
+        const correct = selectedCategoryId === correctCategoryId;
         if (correct) score++;
 
-        const category = mission.categories.find(value => value.id === correctCategory);
+        const selectedCategory = mission.categories.find(value => value.id === selectedCategoryId);
+        const correctCategory = mission.categories.find(value => value.id === correctCategoryId);
+        const mistake = correct ? null
+          : `You classified this record as ${selectedCategory.label}; it should be ${correctCategory.label}.`;
+        const consequence = correct ? null
+          : classificationConsequence(item.id, selectedCategoryId, correctCategoryId);
+
         storedDecisions.push({
           itemId:item.id,
-          selectedCategory,
-          correctCategory
+          selectedCategory:selectedCategoryId,
+          correctCategory:correctCategoryId,
+          correct
         });
         feedback.push({
           itemId:item.id,
           title:item.name,
           correct,
-          expectedCategory:category.label,
+          selectedCategory:selectedCategory.label,
+          expectedCategory:correctCategory.label,
           explanation:correct
             ? 'Correct classification. The selected handling level matches the information sensitivity.'
-            : `This information should be classified as ${category.label}.`
+            : `This information should be classified as ${correctCategory.label}.`,
+          mistake,
+          consequence
         });
       }
 
@@ -1354,6 +1383,7 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
     }
 
     const percentage = Math.round((score / total) * 100);
+    const completed = score === total;
 
     const saved = await withTransaction(async client => {
       await requirePreAssessment(req.session.session_id, client);
@@ -1374,6 +1404,10 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
         throw createHttpError(409, 'This mission has already been completed in this session.');
       }
 
+      // Failed attempts return detailed feedback but are not recorded as
+      // completed missions and cannot award mission completion XP.
+      if (!completed) return null;
+
       const inserted = await client.query(
         `INSERT INTO hf_mission_attempts (session_id,mission_id,decisions,score)
          VALUES ($1,$2,$3::jsonb,$4)
@@ -1384,22 +1418,64 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
       return inserted.rows[0];
     });
 
-    res.status(201).json({
+    res.status(200).json({
       missionId,
-      missionAttemptId:saved.mission_attempt_id,
+      missionAttemptId:saved ? saved.mission_attempt_id : null,
       score,
       total,
       maxScore:total,
       percentage,
-      completed:true,
+      completed,
       feedback,
-      completedAt:saved.completed_at
+      completedAt:saved ? saved.completed_at : null,
+      retryRequired:!completed,
+      message:completed
+        ? 'Mission completed successfully.'
+        : 'Mission not yet complete. Review the mistakes and consequences, then try again.'
     });
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ error:error.message });
     next(error);
   }
 });
+
+function sequenceConsequence(stepId, selectedPosition, expectedPosition) {
+  const consequences = {
+    'PB-CONTAIN':'If containment is delayed, the attacker may keep using the account, access additional information or change account settings before the response team can intervene.',
+    'PB-REPORT':'If reporting is delayed, the security team may not know an incident is underway, delaying coordinated response and preservation of useful evidence.',
+    'PB-RESET':'Changing the password before containment can leave active sessions available to the attacker. A password reset alone may not terminate existing access.',
+    'PB-VERIFY':'Restoring access before the account and sign-in activity are checked can return a compromised account to service while unauthorised access remains possible.'
+  };
+  return consequences[stepId] || `The action is out of sequence. The response may be delayed until the earlier control at position ${expectedPosition} is completed.`;
+}
+
+function phishingMissConsequence(id) {
+  const consequences = {
+    sender:'The sender identity may be spoofed or come from an attacker-controlled lookalike domain. Missing it can lead the employee to trust a fraudulent request.',
+    reply_to:'Replies may be diverted to an attacker-controlled mailbox, allowing the attacker to continue the conversation and collect sensitive information.',
+    link:'The destination may lead to a credential-harvesting page or malicious content. Opening it can expose account access or device security.',
+    urgency:'The pressure tactic can cause the employee to bypass normal checks and act before verifying the request.',
+    credentials:'Entering credentials into the page can give an attacker the password and potentially access the employee account.'
+  };
+  return consequences[id] || 'Missing this indicator can allow a suspicious message to be treated as legitimate and increase the chance of unsafe action.';
+}
+
+function classificationConsequence(itemId, selectedCategoryId, correctCategoryId) {
+  const rank = { public:0, internal:1, confidential:2, restricted:3 };
+  const lessProtected = rank[selectedCategoryId] < rank[correctCategoryId];
+  const itemConsequences = {
+    'DG-ROSTER':'A staff rota can reveal employee names, working patterns and periods when locations may be unattended.',
+    'DG-CUSTOMER':'Customer contact and account details could be exposed, enabling privacy breaches, impersonation or targeted fraud.',
+    'DG-PAYROLL':'Salary, bank and national identity details could be exposed, enabling financial fraud or identity misuse.',
+    'DG-KEYS':'Recovery codes and access secrets could let another person bypass normal sign-in controls and take over protected accounts.',
+    'DG-POLICY':'An internal operational guide could disclose non-public procedures or business information to people without a work need.',
+    'DG-PRESS':'An already published press release does not need restricted handling; excessive restriction can obstruct legitimate use and publication.'
+  };
+  if (lessProtected) {
+    return itemConsequences[itemId] || 'The information may be exposed to people who do not have a legitimate business need to access it.';
+  }
+  return 'The information is being given a stricter handling level than its sensitivity requires. This can obstruct legitimate work, delay access and encourage staff to use unapproved workarounds.';
+}
 
 function phishingFindingExplanation(id) {
   const explanations = {
