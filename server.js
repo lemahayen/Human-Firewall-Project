@@ -1338,7 +1338,7 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
     const storedDecisions = [];
     const feedback = [];
 
-    if (missionId === 'phishing_detective') {
+    if (mission.gameType === 'email_investigation') {
       const { findings, response } = req.body || {};
       const allowed = new Set(mission.investigation.targets.map(target => target.id));
 
@@ -1346,11 +1346,9 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
         return res.status(400).json({ error:'Submit the selected email findings and choose the report action.' });
       }
       if (findings.some(item => typeof item !== 'string') ||
-          new Set(findings).size !== findings.length) {
+          new Set(findings).size !== findings.length ||
+          findings.some(item => !allowed.has(item))) {
         return res.status(400).json({ error:'Finding selections must be unique valid identifiers.' });
-      }
-      if (findings.some(item => !allowed.has(item))) {
-        return res.status(400).json({ error:'One or more selected findings are invalid.' });
       }
 
       const selected = new Set(findings);
@@ -1360,7 +1358,6 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
       for (const target of mission.investigation.targets) {
         const isCorrectFinding = correct.has(target.id);
         const selectedFinding = selected.has(target.id);
-
         if (isCorrectFinding && selectedFinding) score++;
 
         storedDecisions.push({
@@ -1381,56 +1378,88 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
       const falsePositives = [...selected].filter(id => !correct.has(id)).length;
       score = Math.max(0, score - falsePositives);
       storedDecisions.push({ action:response, falsePositives });
-    } else {
-      const { decisions } = req.body || {};
 
-      if (!Array.isArray(decisions) || decisions.length !== mission.decisions.length) {
-        return res.status(400).json({ error:'Submit a decision for every mission scenario.' });
+    } else if (mission.gameType === 'sequence') {
+      const sequence = req.body && req.body.sequence;
+      const expected = mission.correctSequence;
+      const allowed = new Set(mission.steps.map(step => step.id));
+
+      if (!Array.isArray(sequence) || sequence.length !== expected.length ||
+          sequence.some(id => typeof id !== 'string' || !allowed.has(id)) ||
+          new Set(sequence).size !== expected.length) {
+        return res.status(400).json({ error:'Submit every incident-response action exactly once.' });
       }
 
-      const submittedMap = new Map();
-
-      for (const decision of decisions) {
-        if (!decision ||
-            typeof decision.decisionId !== 'string' ||
-            typeof decision.selectedOption !== 'string') {
-          throw createHttpError(400, 'Each decision must include decisionId and selectedOption.');
-        }
-        if (submittedMap.has(decision.decisionId)) {
-          throw createHttpError(400, 'Duplicate mission decisions are not allowed.');
-        }
-        submittedMap.set(decision.decisionId, decision.selectedOption);
-      }
-
-      const validIds = new Set(mission.decisions.map(decision => decision.id));
-      if (submittedMap.size !== validIds.size ||
-          [...submittedMap.keys()].some(id => !validIds.has(id))) {
-        throw createHttpError(400, 'The submitted decisions do not match this mission.');
-      }
-
-      total = mission.decisions.length;
-
-      for (const scenario of mission.decisions) {
-        const selected = submittedMap.get(scenario.id);
-        if (!scenario.options.some(option => option.id === selected)) {
-          throw createHttpError(400, `Invalid option submitted for ${scenario.id}.`);
-        }
-
-        const correct = selected === scenario.correct;
+      total = expected.length;
+      for (let index = 0; index < expected.length; index++) {
+        const selectedId = sequence[index];
+        const correct = selectedId === expected[index];
         if (correct) score++;
 
+        const step = mission.steps.find(item => item.id === selectedId);
         storedDecisions.push({
-          decisionId:scenario.id,
-          selectedOption:selected,
-          isCorrect:correct
+          position:index + 1,
+          stepId:selectedId,
+          correctPosition:correct
         });
-
         feedback.push({
-          decisionId:scenario.id,
+          stepId:selectedId,
+          title:step.title,
           correct,
-          explanation:scenario.explanation
+          expectedPosition:expected.indexOf(selectedId) + 1,
+          explanation:correct
+            ? 'This action is correctly placed in the incident-response sequence.'
+            : `This action belongs in position ${expected.indexOf(selectedId) + 1}.`
         });
       }
+
+    } else if (mission.gameType === 'classification') {
+      const placements = req.body && req.body.placements;
+      const itemIds = new Set(mission.items.map(item => item.id));
+      const categoryIds = new Set(mission.categories.map(category => category.id));
+
+      if (!Array.isArray(placements) || placements.length !== mission.items.length) {
+        return res.status(400).json({ error:'Classify every information item before submitting.' });
+      }
+
+      const submitted = new Map();
+      for (const placement of placements) {
+        if (!placement || typeof placement.itemId !== 'string' ||
+            typeof placement.categoryId !== 'string' ||
+            !itemIds.has(placement.itemId) ||
+            !categoryIds.has(placement.categoryId) ||
+            submitted.has(placement.itemId)) {
+          return res.status(400).json({ error:'The classification contains an invalid or duplicate placement.' });
+        }
+        submitted.set(placement.itemId, placement.categoryId);
+      }
+
+      total = mission.items.length;
+      for (const item of mission.items) {
+        const selectedCategory = submitted.get(item.id);
+        const correctCategory = mission.correctCategories[item.id];
+        const correct = selectedCategory === correctCategory;
+        if (correct) score++;
+
+        const category = mission.categories.find(value => value.id === correctCategory);
+        storedDecisions.push({
+          itemId:item.id,
+          selectedCategory,
+          correctCategory
+        });
+        feedback.push({
+          itemId:item.id,
+          title:item.name,
+          correct,
+          expectedCategory:category.label,
+          explanation:correct
+            ? 'Correct classification. The selected handling level matches the information sensitivity.'
+            : `This information should be classified as ${category.label}.`
+        });
+      }
+
+    } else {
+      return res.status(500).json({ error:'This mission game is not configured correctly.' });
     }
 
     const percentage = Math.round((score / total) * 100);
@@ -1469,6 +1498,7 @@ app.post('/api/v2/missions/:missionId/submit', requireSession, async (req, res, 
       missionAttemptId:saved.mission_attempt_id,
       score,
       total,
+      maxScore:total,
       percentage,
       completed:true,
       feedback,
