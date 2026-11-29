@@ -448,28 +448,35 @@ function buildOrderedQuestions(rows, questionOrder, optionOrder) {
 
 function publicMission(mission) {
   const result = {
-    missionId: mission.id,
-    title: mission.title,
-    description: mission.description
+    missionId:mission.id,
+    title:mission.title,
+    description:mission.description,
+    gameType:mission.gameType
   };
 
-  if (mission.id === 'phishing_detective') {
-    result.missionType = 'email_investigation';
+  if (mission.gameType === 'email_investigation') {
     result.investigation = {
       ...mission.investigation,
-      body: [...mission.investigation.body],
-      targets: mission.investigation.targets.map(target => ({ ...target }))
+      body:[...mission.investigation.body],
+      targets:mission.investigation.targets.map(target => ({ ...target }))
     };
     return result;
   }
 
-  result.missionType = 'decision_scenarios';
-  result.decisions = mission.decisions.map(decision => ({
-    decisionId: decision.id,
-    prompt: decision.prompt,
-    options: shuffle(decision.options).map(option => ({ id: option.id, text: option.text }))
-  }));
-  return result;
+  if (mission.gameType === 'sequence') {
+    // The action cards are deliberately presented in a shuffled order.
+    // The correct sequence remains server-side.
+    result.steps = shuffle(mission.steps).map(step => ({ ...step }));
+    return result;
+  }
+
+  if (mission.gameType === 'classification') {
+    result.categories = mission.categories.map(category => ({ ...category }));
+    result.items = shuffle(mission.items).map(item => ({ ...item }));
+    return result;
+  }
+
+  throw new Error(`Unsupported mission game type: ${mission.gameType}`);
 }
 
 function createHttpError(statusCode, message) {
