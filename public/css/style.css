@@ -1150,3 +1150,50 @@ a:focus-visible {
   .sequence-controls { grid-column: 2; }
   .investigation-target-grid { grid-template-columns: 1fr; }
 }
+
+
+/* Training learning points and checkpoint option layout */
+.learning-points {
+  display:grid;
+  gap:10px;
+  margin:12px 0 0;
+  padding-left:22px;
+  line-height:1.65;
+}
+.learning-points li { padding-left:4px; }
+#training-checkpoint-options { display:grid; gap:10px; margin:18px 0; }
+#training-checkpoint-options form { display:grid; gap:10px; width:100%; }
+#training-checkpoint-options .checkpoint-option {
+  display:flex;
+  align-items:flex-start;
+  gap:12px;
+  width:100%;
+  padding:14px 16px;
+  color:var(--text);
+  background:rgba(11, 23, 40, .82);
+  border:1px solid var(--border);
+  border-radius:var(--radius-small);
+  cursor:pointer;
+  line-height:1.55;
+  transition:background .18s ease,border-color .18s ease;
+}
+#training-checkpoint-options .checkpoint-option:hover {
+  background:rgba(75,155,232,.10);
+  border-color:var(--border-bright);
+}
+#training-checkpoint-options .checkpoint-option.selected {
+  background:rgba(75,155,232,.17);
+  border-color:var(--blue);
+  color:var(--text);
+}
+#training-checkpoint-options .checkpoint-option input {
+  flex:0 0 auto;
+  margin:4px 0 0;
+  accent-color:var(--blue);
+}
+#training-current-progress {
+  color:var(--blue-light);
+  font-family:var(--font-mono);
+  font-size:11px;
+  text-align:right;
+}
