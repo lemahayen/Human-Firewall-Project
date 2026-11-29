@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -75,8 +74,14 @@
 
             <p>
               A randomly generated participant code will be used to associate
-              your assessment responses. Your name is not required for this
-              training session.
+              your assessment responses. Your first and last names are collected
+              for participant identification within the study.
+            </p>
+
+            <p>
+              You may choose a display name for the leaderboard. If you do not
+              consent to public leaderboard display, your pseudonymous
+              participant code will be displayed instead.
             </p>
 
             <p>
@@ -95,9 +100,95 @@
             </p>
           </div>
 
+          <!-- PARTICIPANT DETAILS -->
+
+          <div class="card">
+            <h3>Participant details</h3>
+
+            <p class="muted">
+              Enter your name to register your participation.
+            </p>
+
+            <div class="form-group">
+              <label for="participant-first-name">FIRST NAME</label>
+              <input
+                type="text"
+                id="participant-first-name"
+                name="firstName"
+                maxlength="80"
+                autocomplete="given-name"
+                placeholder="Enter your first name"
+                required
+              >
+            </div>
+
+            <div class="form-group">
+              <label for="participant-last-name">LAST NAME</label>
+              <input
+                type="text"
+                id="participant-last-name"
+                name="lastName"
+                maxlength="80"
+                autocomplete="family-name"
+                placeholder="Enter your last name"
+                required
+              >
+            </div>
+
+            <div class="form-group">
+              <label for="participant-display-name">
+                LEADERBOARD DISPLAY NAME
+              </label>
+
+              <input
+                type="text"
+                id="participant-display-name"
+                name="displayName"
+                maxlength="80"
+                autocomplete="off"
+                placeholder="Choose your display name"
+              >
+
+              <p class="muted">
+                Leave this blank to use your first and last name as your
+                display name, if you consent to public leaderboard display.
+              </p>
+            </div>
+
+            <div class="consent-box">
+              <label class="option">
+                <input
+                  type="checkbox"
+                  id="leaderboard-public"
+                  name="leaderboardPublic"
+                  value="true"
+                >
+
+                <span>
+                  I agree to display my chosen leaderboard name publicly
+                  alongside my final assessment score and rank.
+                </span>
+              </label>
+
+              <p class="muted">
+                This is optional. If you leave this unchecked, your
+                pseudonymous participant code will be used on the leaderboard.
+              </p>
+            </div>
+          </div>
+
+          <!-- STUDY CONSENT -->
+
           <div class="consent-box">
             <label class="option">
-              <input type="checkbox" id="consent-accepted" name="consent" value="accepted">
+              <input
+                type="checkbox"
+                id="consent-accepted"
+                name="consent"
+                value="accepted"
+                required
+              >
+
               <span>
                 I have read the participant information above and voluntarily
                 agree to participate in this cybersecurity awareness study.
@@ -115,7 +206,7 @@
           </button>
 
           <p class="muted">
-            Your participant code will be generated when you register.
+            Your pseudonymous participant code will be generated when you register.
           </p>
 
           <p id="registration-code" class="rank-title"></p>
@@ -206,18 +297,15 @@
             </p>
 
             <div class="video-container">
-              <iframe
-                id="training-video"
+              <div
+                id="training-video-player"
                 title="Cybersecurity training video"
-                src="about:blank"
-                loading="lazy"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowfullscreen
-              ></iframe>
+              ></div>
             </div>
 
             <div class="card">
               <h3>Key learning points</h3>
+
               <p id="training-transcript" class="muted">
                 Training information will appear here.
               </p>
@@ -311,7 +399,12 @@
 
           <div id="mission-detail" class="card hidden"></div>
 
-          <div id="mission-feedback" class="feedback hidden" role="status" aria-live="polite"></div>
+          <div
+            id="mission-feedback"
+            class="feedback hidden"
+            role="status"
+            aria-live="polite"
+          ></div>
 
           <div id="mission-action"></div>
         </div>
@@ -340,7 +433,12 @@
 
           <div id="assessment-questions-post"></div>
 
-          <div id="assessment-feedback-post" class="feedback hidden" role="status" aria-live="polite"></div>
+          <div
+            id="assessment-feedback-post"
+            class="feedback hidden"
+            role="status"
+            aria-live="polite"
+          ></div>
 
           <button type="button" class="btn primary" id="assessment-submit-post">
             SUBMIT ANSWERS &gt;
@@ -374,7 +472,12 @@
 
           <div id="assessment-questions-final"></div>
 
-          <div id="assessment-feedback-final" class="feedback hidden" role="status" aria-live="polite"></div>
+          <div
+            id="assessment-feedback-final"
+            class="feedback hidden"
+            role="status"
+            aria-live="polite"
+          ></div>
 
           <button type="button" class="btn primary" id="assessment-submit-final">
             SUBMIT FINAL ASSESSMENT &gt;
@@ -457,6 +560,7 @@
                     <th>Time</th>
                   </tr>
                 </thead>
+
                 <tbody id="leaderboard-body">
                   <tr>
                     <td colspan="5">Leaderboard loading...</td>
@@ -503,8 +607,11 @@
         Training.bindEvents();
       }
 
-      const resultsLogout = document.getElementById('logout-button-results');
-      const mainLogout = document.getElementById('logout-button');
+      const resultsLogout =
+        document.getElementById('logout-button-results');
+
+      const mainLogout =
+        document.getElementById('logout-button');
 
       if (resultsLogout && mainLogout) {
         resultsLogout.addEventListener('click', () => {
