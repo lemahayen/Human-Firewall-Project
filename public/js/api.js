@@ -133,24 +133,43 @@ const API = (() => {
       return { decisions: payload };
     }
 
-    // Phishing Detective submits selected investigation findings.
+    // Interactive mission payloads are passed through using
+    // their game-specific shape. The backend validates every action.
     if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-      if (!Array.isArray(payload.findings)) {
-        throw new Error('The phishing investigation findings are invalid.');
+      if (Array.isArray(payload.findings)) {
+        const findings = [...new Set(payload.findings)];
+        if (findings.length !== payload.findings.length ||
+            findings.some(id => typeof id !== 'string' || !id.trim())) {
+          throw new Error('The phishing investigation contains invalid or duplicate findings.');
+        }
+        return {
+          findings,
+          response:typeof payload.response === 'string' ? payload.response : 'report'
+        };
       }
 
-      const findings = [...new Set(payload.findings)];
-
-      if (
-        findings.some(id => typeof id !== 'string' || !id.trim())
-      ) {
-        throw new Error('The phishing investigation contains an invalid finding.');
+      if (Array.isArray(payload.sequence)) {
+        if (payload.sequence.some(id => typeof id !== 'string' || !id.trim())) {
+          throw new Error('The incident-response sequence is invalid.');
+        }
+        return { sequence:[...payload.sequence] };
       }
 
-      return {
-        findings,
-        response: typeof payload.response === 'string' ? payload.response : 'report'
-      };
+      if (Array.isArray(payload.placements)) {
+        if (payload.placements.some(item =>
+          !item ||
+          typeof item.itemId !== 'string' ||
+          typeof item.categoryId !== 'string'
+        )) {
+          throw new Error('The data-classification placements are invalid.');
+        }
+        return {
+          placements:payload.placements.map(item => ({
+            itemId:item.itemId,
+            categoryId:item.categoryId
+          }))
+        };
+      }
     }
 
     throw new Error('The mission submission is invalid.');
