@@ -1,21 +1,19 @@
-
 /*
  * ============================================================
- * HUMAN FIREWALL - CyT-AL3
- * Training Controller
+ * HUMAN FIREWALL - TRAINING CONTROLLER
+ * File: public/js/training.js
  *
- * Handles:
- * - YouTube training videos
- * - Server-recorded video completion
- * - Server-validated checkpoint questions
- * - Server-confirmed module completion
- * - Progress restoration
- * - Checkpoint retry handling
- * - Module progression
+ * Three mandatory training modules:
+ * 1. Password Security
+ * 2. Phishing Awareness
+ * 3. Safe Data Handling
  *
- * IMPORTANT:
- * Module completion is confirmed by the backend.
- * Browser-side answers alone never complete a module.
+ * Requirements:
+ * - YouTube video must reach ENDED state.
+ * - Video completion is recorded by the backend.
+ * - Two checkpoint questions must be answered correctly.
+ * - Checkpoint answers are validated by the backend.
+ * - Module progression is controlled by server confirmation.
  * ============================================================
  */
 
@@ -24,48 +22,48 @@
 const Training = (() => {
 
   // ==========================================================
-  // MODULE DEFINITIONS
+  // MODULE CONTENT
   // ==========================================================
 
   const MODULES = [
     {
       id: 'password_security',
-      title: 'Password Security',
-      description: 'Learn how to protect accounts and credentials.',
-      videoId: 'gJdylzi6lHw',
-      learningPoints: [
-        'Use long, unique passwords for different accounts.',
-        'Use a trusted password manager to manage credentials.',
-        'Enable multi-factor authentication wherever possible.',
-        'Never share passwords or approve unexpected MFA requests.',
-        'Change compromised credentials immediately.'
-      ]
+      title: 'PASSWORD SECURITY',
+      description:
+        'Protect workplace accounts using strong, unique passwords and additional authentication controls.',
+      learningPoints:
+        '• Use long, unique passwords for every account.\n' +
+        '• Never reuse workplace passwords on personal services.\n' +
+        '• Use an approved password manager where available.\n' +
+        '• Enable multi-factor authentication (MFA).\n' +
+        '• Report suspected credential compromise immediately.',
+      videoId: 'gJdylzi6lHw'
     },
     {
       id: 'phishing',
-      title: 'Phishing Awareness',
-      description: 'Recognise suspicious messages, links and requests.',
-      videoId: 'Kqj3f5uAgKE',
-      learningPoints: [
-        'Check the sender and the complete email address.',
-        'Inspect links before opening them.',
-        'Be cautious of urgent or unexpected requests.',
-        'Never disclose credentials through suspicious links.',
-        'Report suspected phishing through approved channels.'
-      ]
+      title: 'PHISHING AWARENESS',
+      description:
+        'Recognise phishing attempts, suspicious links, malicious attachments and social engineering techniques.',
+      learningPoints:
+        '• Check the sender address, not just the display name.\n' +
+        '• Inspect unexpected links before opening them.\n' +
+        '• Be cautious of urgent requests and unusual payment instructions.\n' +
+        '• Never enter credentials through an unexpected email link.\n' +
+        '• Report suspicious messages using your organisation’s approved process.',
+      videoId: 'Kqj3f5uAgKE'
     },
     {
       id: 'data_handling',
-      title: 'Safe Data Handling',
-      description: 'Protect confidential information and business data.',
-      videoId: 'hsNRrEnB_aM',
-      learningPoints: [
-        'Classify information according to its sensitivity.',
-        'Share confidential data only with authorised recipients.',
-        'Use approved storage and transfer services.',
-        'Verify recipients before sending sensitive information.',
-        'Report accidental disclosure or suspected data loss.'
-      ]
+      title: 'SAFE DATA HANDLING',
+      description:
+        'Handle, store and share organisational information safely and responsibly.',
+      learningPoints:
+        '• Share information only with authorised recipients.\n' +
+        '• Verify recipients before sending sensitive attachments.\n' +
+        '• Use approved storage and file-sharing services.\n' +
+        '• Lock your workstation when leaving it unattended.\n' +
+        '• Report accidental disclosure immediately.',
+      videoId: 'hsNRrEnB_aM'
     }
   ];
 
@@ -73,1258 +71,964 @@ const Training = (() => {
   // STATE
   // ==========================================================
 
-  const state = {
-    currentModuleIndex: 0,
-    currentModule: null,
+  let currentModuleIndex = 0;
+  let currentModule = null;
+  let player = null;
 
-    player: null,
-    playerReady: false,
-    videoEnded: false,
-    videoCompleted: false,
+  let videoEnded = false;
+  let videoCompleted = false;
+  let completionRequestSent = false;
 
-    checkpoints: [],
-    checkpointIndex: 0,
-    correctCheckpointIds: new Set(),
+  let checkpointCompleted = false;
+  let checkpointAwaitingNext = false;
 
-    checkpointCompleted: false,
-    moduleComplete: false,
+  let checkpoints = [];
+  let currentCheckpointIndex = 0;
 
-    completedModules: new Set(),
-    moduleProgress: [],
+  let submittingCheckpoint = false;
+  let moduleComplete = false;
+  let openingModule = false;
 
-    initialised: false,
-    initialising: false,
-    restoringProgress: false,
-    submittingCheckpoint: false,
-    verifyingCompletion: false,
-
-    playerGeneration: 0
-  };
+  const completedModules = new Set();
+  const awardedModules = new Set();
 
   // ==========================================================
-  // GENERAL HELPERS
+  // HELPERS
   // ==========================================================
 
-  function getElement(...selectors) {
-    for (const selector of selectors) {
-      const element = document.querySelector(selector);
+  function $(id) {
+    return document.getElementById(id);
+  }
 
-      if (element) {
-        return element;
-      }
+  function showStatus(message, type = 'info') {
+    if (
+      window.App &&
+      typeof window.App.showMessage === 'function'
+    ) {
+      window.App.showMessage(message, type, 'app-message');
+    } else {
+      console.log(message);
     }
-
-    return null;
   }
 
-  function getApi() {
-    return window.API || window.api || null;
-  }
+  function setText(id, value) {
+    const element = $(id);
 
-  function getApp() {
-    return window.App || null;
-  }
-
-  function showMessage(message, type = 'info') {
-    const element = getElement(
-      '#training-feedback',
-      '#video-feedback',
-      '#checkpoint-feedback',
-      '#training-checkpoint-feedback'
-    );
-
-    if (!element) {
-      console.log('[Training]', message);
-      return;
+    if (element) {
+      element.textContent = value;
     }
+  }
+
+  function showElement(id) {
+    const element = $(id);
+
+    if (element) {
+      element.hidden = false;
+      element.classList.remove('hidden');
+      element.style.display = '';
+    }
+  }
+
+  function hideElement(id) {
+    const element = $(id);
+
+    if (element) {
+      element.hidden = true;
+      element.classList.add('hidden');
+    }
+  }
+
+  function showCheckpointFeedback(message, type = 'info') {
+    const element = $('training-checkpoint-feedback');
+
+    if (!element) return;
 
     element.textContent = message;
+    element.className = `feedback ${type}`;
     element.hidden = false;
-    element.style.display = 'block';
-    element.dataset.type = type;
-    element.className = `training-feedback ${type}`;
+    element.classList.remove('hidden');
   }
 
-  function clearMessage() {
-    const elements = document.querySelectorAll(
-      '#training-feedback, ' +
-      '#video-feedback, ' +
-      '#checkpoint-feedback, ' +
-      '#training-checkpoint-feedback'
+  function clearCheckpointFeedback() {
+    const element = $('training-checkpoint-feedback');
+
+    if (!element) return;
+
+    element.textContent = '';
+    element.className = 'feedback hidden';
+    element.hidden = true;
+  }
+
+  function updateModuleProgress() {
+    setText(
+      'training-module-progress',
+      `${completedModules.size} / ${MODULES.length}`
     );
-
-    elements.forEach(element => {
-      element.textContent = '';
-      element.hidden = true;
-      element.style.display = 'none';
-    });
-  }
-
-  function setButton(button, text, disabled = false) {
-    if (!button) return;
-
-    button.textContent = text;
-    button.disabled = disabled;
-  }
-
-  function normaliseBoolean(value) {
-    return value === true ||
-      value === 1 ||
-      value === 'true';
-  }
-
-  function getProgressModules(progress) {
-    if (!progress) return [];
-
-    if (Array.isArray(progress.modules)) {
-      return progress.modules;
-    }
-
-    if (
-      progress.modules &&
-      typeof progress.modules === 'object'
-    ) {
-      return Object.entries(progress.modules).map(
-        ([moduleId, record]) => ({
-          module_id: moduleId,
-          ...record
-        })
-      );
-    }
-
-    return [];
-  }
-
-  function findModuleProgress(moduleId, records) {
-    return records.find(record => {
-      return (
-        record.module_id === moduleId ||
-        record.moduleId === moduleId ||
-        record.id === moduleId
-      );
-    }) || null;
   }
 
   // ==========================================================
-  // DOM ELEMENTS
+  // VIDEO DISPLAY
   // ==========================================================
 
   function getVideoContainer() {
-    return getElement(
-      '.video-container',
-      '#video-container',
-      '#training-video-container'
-    );
+    const video = $('training-video-player') || $('training-video');
+
+    return video
+      ? video.closest('.video-container')
+      : document.querySelector('#screen-training .video-container');
   }
 
-  function getCheckpointContainer() {
-    return getElement(
-      '#training-checkpoint',
-      '#training-checkpoints',
-      '#checkpoint-container',
-      '#checkpoints-container',
-      '#training-checkpoint-container'
-    );
+  function setVideoVisible(visible) {
+    const container = getVideoContainer();
+
+    if (container) {
+      container.hidden = !visible;
+      container.classList.toggle('hidden', !visible);
+    }
   }
 
-  function getTrainingButton() {
-    return getElement(
-      '#training-complete-button',
-      '#video-continue',
-      '#continue-training',
-      '#training-continue'
-    );
-  }
+  function setModuleButtonVisible(visible) {
+    const button = $('training-complete-button');
 
-  function getCheckpointFeedback() {
-    return getElement(
-      '#training-checkpoint-feedback',
-      '#checkpoint-feedback',
-      '#training-feedback'
-    );
+    if (!button) return;
+
+    button.hidden = !visible;
+    button.classList.toggle('hidden', !visible);
   }
 
   // ==========================================================
-  // MODULE DISPLAY
-  // ==========================================================
-
-  function updateModuleHeading() {
-    const module = state.currentModule;
-
-    if (!module) return;
-
-    const number = getElement(
-      '#training-module-number',
-      '#module-counter',
-      '#training-module-counter'
-    );
-
-    const title = getElement(
-      '#training-module-title',
-      '#module-title'
-    );
-
-    const description = getElement(
-      '#training-module-description',
-      '#module-description'
-    );
-
-    const transcript = getElement(
-      '#training-transcript'
-    );
-
-    if (number) {
-      number.textContent =
-        `MODULE ${String(state.currentModuleIndex + 1).padStart(2, '0')} / ${MODULES.length}`;
-    }
-
-    if (title) {
-      title.textContent = module.title;
-    }
-
-    if (description) {
-      description.textContent = module.description;
-    }
-
-    if (transcript) {
-      transcript.replaceChildren();
-
-      const heading = document.createElement('p');
-      heading.textContent = 'Key learning points';
-      transcript.appendChild(heading);
-
-      const list = document.createElement('ul');
-
-      module.learningPoints.forEach(point => {
-        const item = document.createElement('li');
-        item.textContent = point;
-        list.appendChild(item);
-      });
-
-      transcript.appendChild(list);
-    }
-  }
-
-  function updateProgressDisplay() {
-    const completed = state.completedModules.size;
-    const total = MODULES.length;
-    const percentage = Math.round((completed / total) * 100);
-
-    const progressBar = getElement(
-      '#training-progress-fill',
-      '#module-progress-fill',
-      '#training-module-progress'
-    );
-
-    const progressText = getElement(
-      '#training-progress-text',
-      '#module-progress-text'
-    );
-
-    const completedText = getElement(
-      '#completed-modules',
-      '#completed-modules-count'
-    );
-
-    if (progressBar) {
-      progressBar.style.width = `${percentage}%`;
-
-      if (progressBar.tagName === 'PROGRESS') {
-        progressBar.value = percentage;
-      }
-    }
-
-    if (progressText) {
-      progressText.textContent =
-        `${completed} of ${total} modules completed`;
-    }
-
-    if (completedText) {
-      completedText.textContent = `${completed} / ${total}`;
-    }
-  }
-
-  // ==========================================================
-  // SERVER PROGRESS
-  // ==========================================================
-
-  async function fetchServerProgress() {
-    const api = getApi();
-
-    if (!api || typeof api.getProgress !== 'function') {
-      throw new Error(
-        'The progress API is unavailable. Check api.js.'
-      );
-    }
-
-    return await api.getProgress();
-  }
-
-  function applyServerProgress(progress) {
-    const records = getProgressModules(progress);
-
-    state.moduleProgress = records;
-    state.completedModules.clear();
-
-    MODULES.forEach(module => {
-      const record = findModuleProgress(
-        module.id,
-        records
-      );
-
-      if (!record) return;
-
-      const videoDone = normaliseBoolean(
-        record.video_completed ??
-        record.videoCompleted
-      );
-
-      const checkpointsDone = normaliseBoolean(
-        record.checkpoint_completed ??
-        record.checkpointCompleted
-      );
-
-      if (videoDone && checkpointsDone) {
-        state.completedModules.add(module.id);
-      }
-    });
-
-    updateProgressDisplay();
-
-    return records;
-  }
-
-  async function restoreProgress() {
-    state.restoringProgress = true;
-
-    try {
-      const progress = await fetchServerProgress();
-      applyServerProgress(progress);
-      return true;
-    } finally {
-      state.restoringProgress = false;
-    }
-  }
-
-  async function getCurrentModuleProgress() {
-    const progress = await fetchServerProgress();
-    const records = applyServerProgress(progress);
-
-    return findModuleProgress(
-      state.currentModule.id,
-      records
-    );
-  }
-
-  // ==========================================================
-  // VIDEO PLAYER
+  // YOUTUBE API
   // ==========================================================
 
   function loadYouTubeAPI() {
+
     if (window.YT && window.YT.Player) {
       return Promise.resolve();
     }
 
-    if (window.trainingYouTubePromise) {
-      return window.trainingYouTubePromise;
+    if (window.__humanFirewallYouTubePromise) {
+      return window.__humanFirewallYouTubePromise;
     }
 
-    window.trainingYouTubePromise = new Promise(
+    window.__humanFirewallYouTubePromise = new Promise(
       (resolve, reject) => {
 
         const previousCallback =
           window.onYouTubeIframeAPIReady;
 
-        const timeout = setTimeout(() => {
+        let settled = false;
+
+        const timeout = window.setTimeout(() => {
+          if (settled) return;
+
+          settled = true;
+
           reject(
-            new Error('YouTube player API timed out.')
+            new Error(
+              'YouTube player API timed out. Refresh the page and try again.'
+            )
           );
         }, 20000);
 
+        function finish() {
+          if (settled || !window.YT || !window.YT.Player) {
+            return;
+          }
+
+          settled = true;
+          window.clearTimeout(timeout);
+          resolve();
+        }
+
         window.onYouTubeIframeAPIReady = () => {
-          clearTimeout(timeout);
 
           if (typeof previousCallback === 'function') {
             try {
               previousCallback();
             } catch (error) {
-              console.warn(
-                'Previous YouTube callback failed.',
-                error
-              );
+              console.warn('Previous YouTube callback failed:', error);
             }
           }
 
-          resolve();
+          finish();
         };
 
-        const existingScript = document.querySelector(
-          'script[src*="youtube.com/iframe_api"]'
+        let script = document.querySelector(
+          'script[src="https://www.youtube.com/iframe_api"]'
         );
 
-        if (!existingScript) {
-          const script = document.createElement('script');
-
-          script.src =
-            'https://www.youtube.com/iframe_api';
-
+        if (!script) {
+          script = document.createElement('script');
+          script.src = 'https://www.youtube.com/iframe_api';
           script.async = true;
 
           script.onerror = () => {
-            clearTimeout(timeout);
+            if (settled) return;
+
+            settled = true;
+            window.clearTimeout(timeout);
+
             reject(
-              new Error('Unable to load YouTube player API.')
+              new Error('Unable to load the YouTube player API.')
             );
           };
 
           document.head.appendChild(script);
+        } else {
+          finish();
         }
       }
     );
 
-    return window.trainingYouTubePromise;
+    return window.__humanFirewallYouTubePromise;
   }
 
-  function createVideoFrame() {
+  // ==========================================================
+  // CREATE YOUTUBE PLAYER
+  // ==========================================================
+
+  function createVideoPlaceholder() {
     const container = getVideoContainer();
 
     if (!container) {
-      throw new Error(
-        'The video container was not found in index.html.'
-      );
+      throw new Error('The training video container is missing.');
     }
-
-    container.style.display = 'block';
 
     container.replaceChildren();
 
-    const playerElement = document.createElement('div');
-    playerElement.id = 'training-video-player';
+    const placeholder = document.createElement('div');
 
-    container.appendChild(playerElement);
+    placeholder.id = 'training-video-player';
+    placeholder.className = 'training-video-player';
+    placeholder.style.width = '100%';
+    placeholder.style.minHeight = '390px';
 
-    return playerElement;
+    container.appendChild(placeholder);
+
+    return placeholder;
   }
 
-  async function createPlayer() {
-    const generation = ++state.playerGeneration;
+  async function createPlayer(module) {
 
-    if (state.player) {
+    if (player && typeof player.destroy === 'function') {
       try {
-        state.player.destroy();
+        player.destroy();
       } catch (error) {
-        console.warn('Unable to destroy previous player.', error);
+        console.warn('Previous YouTube player cleanup failed:', error);
       }
-
-      state.player = null;
     }
 
-    state.playerReady = false;
-    state.videoEnded = false;
+    player = null;
 
-    const module = state.currentModule;
-
-    if (!module) return;
+    const placeholder = createVideoPlaceholder();
 
     await loadYouTubeAPI();
 
-    if (generation !== state.playerGeneration) return;
+    return new Promise((resolve, reject) => {
 
-    const playerElement = createVideoFrame();
+      let settled = false;
 
-    state.player = new window.YT.Player(
-      playerElement.id,
-      {
-        videoId: module.videoId,
+      const timeout = window.setTimeout(() => {
+        if (settled) return;
 
-        playerVars: {
-          playsinline: 1,
-          rel: 0,
-          modestbranding: 1,
-          enablejsapi: 1
-        },
+        settled = true;
 
-        events: {
-          onReady: () => {
-            if (generation !== state.playerGeneration) return;
+        reject(
+          new Error('The training video player did not initialise.')
+        );
+      }, 20000);
 
-            state.playerReady = true;
+      function finish(error) {
+        if (settled) return;
 
-            const button = getTrainingButton();
+        settled = true;
+        window.clearTimeout(timeout);
 
-            setButton(
-              button,
-              'WATCH VIDEO',
-              false
-            );
-
-            clearMessage();
-          },
-
-          onStateChange: event => {
-            if (generation !== state.playerGeneration) return;
-
-            if (
-              event.data === window.YT.PlayerState.ENDED
-            ) {
-              handleVideoEnded();
-            }
-          },
-
-          onError: event => {
-            if (generation !== state.playerGeneration) return;
-
-            showMessage(
-              `The training video could not be played. YouTube error: ${event.data}. Check whether the video permits embedding.`,
-              'error'
-            );
-          }
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
         }
       }
-    );
+
+      try {
+
+        player = new window.YT.Player(
+          placeholder,
+          {
+            width: '100%',
+            height: '390',
+            videoId: module.videoId,
+
+            playerVars: {
+              playsinline: 1,
+              rel: 0,
+              controls: 1,
+              enablejsapi: 1,
+              origin: window.location.origin
+            },
+
+            events: {
+
+              onReady: event => {
+                const iframe = event.target.getIframe();
+
+                if (iframe) {
+                  iframe.title = `${module.title} training video`;
+                  iframe.allow =
+                    'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+                  iframe.allowFullscreen = true;
+                  iframe.style.width = '100%';
+                  iframe.style.height = '390px';
+                  iframe.style.border = '0';
+                }
+
+                finish();
+              },
+
+              onStateChange: event => {
+                if (
+                  event.data === window.YT.PlayerState.ENDED
+                ) {
+                  handleVideoEnded();
+                }
+              },
+
+              onError: event => {
+                const messages = {
+                  2: 'The video ID is invalid.',
+                  5: 'The video cannot be played in the HTML5 player.',
+                  100: 'The video is unavailable.',
+                  101: 'The video owner does not allow embedded playback.',
+                  150: 'The video owner does not allow embedded playback.',
+                  153: 'YouTube could not verify the request origin or referrer.'
+                };
+
+                const detail =
+                  messages[event.data] ||
+                  'An unexpected YouTube playback error occurred.';
+
+                const message =
+                  `${detail} YouTube error ${event.data}.`;
+
+                showStatus(message, 'error');
+                finish(new Error(message));
+              }
+            }
+          }
+        );
+
+      } catch (error) {
+        finish(error);
+      }
+    });
   }
 
+  // ==========================================================
+  // VIDEO COMPLETION
+  // ==========================================================
+
   async function handleVideoEnded() {
-    if (state.videoEnded || state.videoCompleted) {
+
+    if (
+      !currentModule ||
+      videoCompleted ||
+      completionRequestSent
+    ) {
       return;
     }
 
-    state.videoEnded = true;
+    videoEnded = true;
+    completionRequestSent = true;
 
-    const button = getTrainingButton();
+    const button = $('training-complete-button');
 
-    setButton(button, 'RECORDING VIDEO COMPLETION...', true);
-
-    showMessage(
-      'Video finished. Recording your training progress...',
-      'info'
-    );
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'RECORDING VIDEO COMPLETION...';
+    }
 
     try {
-      const api = getApi();
 
-      if (!api || typeof api.completeVideo !== 'function') {
-        throw new Error(
-          'The video completion API is unavailable.'
-        );
-      }
-
-      const response = await api.completeVideo(
-        state.currentModule.id
+      showStatus(
+        'Video finished. Recording your training progress...',
+        'info'
       );
 
-      if (
-        response &&
-        (
-          response.ok === false ||
-          response.success === false
-        )
-      ) {
-        throw new Error(
-          response.message ||
-          'The server did not accept video completion.'
-        );
-      }
+      await API.completeVideo(currentModule.id);
 
-      const record = await getCurrentModuleProgress();
+      videoCompleted = true;
 
-      if (!record || !normaliseBoolean(
-        record.video_completed ??
-        record.videoCompleted
-      )) {
-        throw new Error(
-          'The server has not confirmed video completion. Please retry.'
-        );
-      }
-
-      state.videoCompleted = true;
-
-      showMessage(
-        'Video completion confirmed. Complete the checkpoint questions to finish this module.',
+      showStatus(
+        'Video completed. Your checkpoint questions are now available.',
         'success'
       );
 
-      await loadCheckpoints();
+      const loaded = await loadCheckpoints();
+
+      if (!loaded) {
+        if (button) {
+          button.disabled = false;
+          button.textContent = 'RETRY CHECKPOINT LOADING';
+        }
+
+        setModuleButtonVisible(true);
+      }
 
     } catch (error) {
-      console.error(
-        '[Training] Video completion failed:',
-        error
-      );
 
-      setButton(
-        button,
-        'RETRY VIDEO COMPLETION',
-        false
-      );
+      completionRequestSent = false;
 
-      showMessage(
-        error.message ||
-        'Unable to record video completion. Please try again.',
+      showStatus(
+        `${error.message} Please retry video completion recording.`,
         'error'
       );
+
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'RETRY VIDEO COMPLETION';
+      }
+
+      setModuleButtonVisible(true);
     }
   }
 
   // ==========================================================
-  // CHECKPOINT LOADING
+  // LOAD CHECKPOINTS
   // ==========================================================
 
   async function loadCheckpoints() {
-    const api = getApi();
 
-    if (!api || typeof api.getCheckpoints !== 'function') {
-      throw new Error(
-        'The checkpoint API is unavailable. Check api.js.'
-      );
+    if (!currentModule || !videoCompleted) {
+      return false;
     }
 
-    const container = getCheckpointContainer();
+    try {
 
-    if (!container) {
-      throw new Error(
-        'The checkpoint container was not found in index.html.'
-      );
-    }
+      const response =
+        await API.getCheckpoints(currentModule.id);
 
-    const videoContainer = getVideoContainer();
-
-    if (videoContainer) {
-      videoContainer.style.display = 'none';
-    }
-
-    const button = getTrainingButton();
-
-    if (button) {
-      button.style.display = 'none';
-    }
-
-    container.style.display = 'block';
-    container.hidden = false;
-
-    const response = await api.getCheckpoints(
-      state.currentModule.id
-    );
-
-    const questions = Array.isArray(response)
-      ? response
-      : (
-        response.questions ||
-        response.checkpoints ||
-        []
-      );
-
-    if (!questions.length) {
-      await verifyModuleCompletion();
-
-      if (!state.moduleComplete) {
-        showMessage(
-          'No checkpoint questions were returned. The module remains incomplete until the server confirms checkpoint completion.',
-          'error'
+      if (
+        !response ||
+        !Array.isArray(response.questions) ||
+        response.questions.length !== 2
+      ) {
+        throw new Error(
+          'The server did not return the expected two checkpoint questions.'
         );
       }
 
-      return;
+      for (const question of response.questions) {
+
+        if (
+          typeof question.questionId !== 'string' ||
+          typeof question.prompt !== 'string' ||
+          !Array.isArray(question.options) ||
+          question.options.length < 2
+        ) {
+          throw new Error('The server returned an invalid checkpoint question.');
+        }
+
+        for (const option of question.options) {
+          if (
+            typeof option.id !== 'string' ||
+            typeof option.text !== 'string'
+          ) {
+            throw new Error('The server returned an invalid checkpoint option.');
+          }
+        }
+      }
+
+      checkpoints = response.questions;
+      currentCheckpointIndex = 0;
+      checkpointAwaitingNext = false;
+      checkpointCompleted = false;
+
+      // IMPORTANT: reveal the existing HTML checkpoint section.
+      showElement('training-checkpoint');
+
+      // The video is finished. The checkpoint button is now the
+      // active progression control.
+      setVideoVisible(false);
+      setModuleButtonVisible(false);
+
+      renderCheckpoint();
+
+      return true;
+
+    } catch (error) {
+
+      showStatus(error.message, 'error');
+      return false;
     }
-
-    state.checkpoints = questions;
-    state.checkpointIndex = 0;
-    state.correctCheckpointIds.clear();
-
-    renderCheckpoint();
   }
 
   // ==========================================================
-  // CHECKPOINT DISPLAY
+  // DISPLAY CHECKPOINT QUESTION
   // ==========================================================
 
   function renderCheckpoint() {
-    const container = getCheckpointContainer();
 
-    if (!container) return;
+    if (currentCheckpointIndex >= checkpoints.length) {
+      finishModule();
+      return;
+    }
 
-    const question = state.checkpoints[
-      state.checkpointIndex
-    ];
+    const question = checkpoints[currentCheckpointIndex];
 
-    if (!question) return;
+    setText(
+      'training-checkpoint-question',
+      `CHECKPOINT ${currentCheckpointIndex + 1} OF ${checkpoints.length}: ${question.prompt}`
+    );
 
-    container.replaceChildren();
+    const optionsContainer = $('training-checkpoint-options');
 
-    const wrapper = document.createElement('div');
-    wrapper.className = 'training-checkpoint-content';
+    if (!optionsContainer) {
+      showStatus('The checkpoint options container is missing.', 'error');
+      return;
+    }
 
-    const heading = document.createElement('h3');
-    heading.textContent =
-      `Checkpoint ${state.checkpointIndex + 1} / ${state.checkpoints.length}`;
+    optionsContainer.replaceChildren();
 
-    const prompt = document.createElement('p');
-    prompt.textContent =
-      question.prompt ||
-      question.question ||
-      question.text ||
-      'Select the correct answer.';
+    question.options.forEach(option => {
 
-    const optionsContainer = document.createElement('div');
-    optionsContainer.id = 'training-checkpoint-options';
-
-    const options = question.options || [];
-
-    options.forEach(option => {
       const label = document.createElement('label');
-      label.className = 'checkpoint-option';
+      label.className = 'option';
 
       const radio = document.createElement('input');
       radio.type = 'radio';
       radio.name = 'training-checkpoint-answer';
-      radio.value = option.id ?? option.value ?? option.optionId;
+      radio.value = option.id;
 
       const text = document.createElement('span');
-      text.textContent =
-        option.text ??
-        option.label ??
-        option.value ??
-        '';
+      text.textContent = `${option.id}. ${option.text}`;
 
-      label.appendChild(radio);
-      label.appendChild(text);
-
+      label.append(radio, text);
       optionsContainer.appendChild(label);
     });
 
-    const feedback = document.createElement('div');
-    feedback.id = 'training-checkpoint-feedback';
-    feedback.className = 'training-feedback';
-    feedback.hidden = true;
+    const button = $('training-checkpoint-continue');
 
-    const continueButton = document.createElement('button');
-    continueButton.type = 'button';
-    continueButton.id = 'training-checkpoint-continue';
-    continueButton.textContent = 'SUBMIT ANSWER';
+    if (button) {
+      button.hidden = false;
+      button.classList.remove('hidden');
+      button.disabled = false;
+      button.textContent = 'SUBMIT ANSWER';
+    }
 
-    continueButton.addEventListener(
-      'click',
-      submitCheckpoint
-    );
-
-    wrapper.appendChild(heading);
-    wrapper.appendChild(prompt);
-    wrapper.appendChild(optionsContainer);
-    wrapper.appendChild(feedback);
-    wrapper.appendChild(continueButton);
-
-    container.appendChild(wrapper);
-
-    clearMessage();
+    checkpointAwaitingNext = false;
+    clearCheckpointFeedback();
   }
 
   // ==========================================================
-  // CHECKPOINT SUBMISSION
+  // SUBMIT CHECKPOINT ANSWER
   // ==========================================================
 
   async function submitCheckpoint() {
-    if (state.submittingCheckpoint) return;
 
-    const question = state.checkpoints[
-      state.checkpointIndex
-    ];
+    if (
+      submittingCheckpoint ||
+      !currentModule ||
+      !videoCompleted
+    ) {
+      return;
+    }
 
-    if (!question) return;
+    /*
+     * IMPORTANT FIX:
+     * Process the already-correct answer BEFORE checking whether
+     * both checkpoints are complete. Otherwise the COMPLETE MODULE
+     * button becomes unusable after the second correct answer.
+     */
+
+    if (checkpointAwaitingNext) {
+
+      if (checkpointCompleted) {
+        finishModule();
+        return;
+      }
+
+      currentCheckpointIndex++;
+
+      if (currentCheckpointIndex >= checkpoints.length) {
+        showCheckpointFeedback(
+          'Waiting for server confirmation of checkpoint completion.',
+          'info'
+        );
+
+        await verifyCheckpointCompletion();
+        return;
+      }
+
+      renderCheckpoint();
+      return;
+    }
+
+    if (checkpointCompleted) {
+      finishModule();
+      return;
+    }
+
+    const question = checkpoints[currentCheckpointIndex];
+
+    if (!question) {
+      showStatus('The current checkpoint question could not be found.', 'error');
+      return;
+    }
 
     const selected = document.querySelector(
       'input[name="training-checkpoint-answer"]:checked'
     );
 
     if (!selected) {
-      showMessage(
-        'Please select an answer before continuing.',
+      showCheckpointFeedback(
+        'Select an answer before continuing.',
         'warning'
       );
       return;
     }
 
-    const api = getApi();
+    const validOption = question.options.some(
+      option => option.id === selected.value
+    );
 
-    if (!api || typeof api.answerCheckpoint !== 'function') {
-      showMessage(
-        'The checkpoint submission API is unavailable.',
-        'error'
+    if (!validOption) {
+      showCheckpointFeedback(
+        'Invalid answer selection. Please try again.',
+        'warning'
       );
       return;
     }
 
-    state.submittingCheckpoint = true;
+    submittingCheckpoint = true;
 
-    const button = getElement(
-      '#training-checkpoint-continue'
-    );
+    const button = $('training-checkpoint-continue');
 
-    setButton(button, 'CHECKING ANSWER...', true);
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'CHECKING ANSWER...';
+    }
 
     try {
-      const questionId =
-        question.questionId ??
-        question.question_id ??
-        question.id;
 
-      const response = await api.answerCheckpoint(
-        state.currentModule.id,
-        questionId,
+      const result = await API.answerCheckpoint(
+        currentModule.id,
+        question.questionId,
         selected.value
       );
 
-      const correct = normaliseBoolean(
-        response.correct ??
-        response.isCorrect ??
-        response.is_correct
-      );
-
-      const feedback = getCheckpointFeedback();
-
-      if (feedback) {
-        feedback.textContent =
-          response.explanation ||
-          response.feedback ||
-          (
-            correct
-              ? 'Correct answer.'
-              : 'That answer is incorrect. Please try again.'
-          );
-
-        feedback.hidden = false;
-        feedback.style.display = 'block';
+      if (!result || typeof result.correct !== 'boolean') {
+        throw new Error('The server returned an invalid checkpoint result.');
       }
 
-      if (!correct) {
-        setButton(button, 'TRY AGAIN', false);
+      if (result.correct) {
 
-        showMessage(
-          response.explanation ||
-          response.feedback ||
-          'Incorrect answer. Review the explanation and try again.',
+        checkpointAwaitingNext = true;
+
+        showCheckpointFeedback(
+          `Correct. ${result.explanation || 'Well done.'}`,
+          'success'
+        );
+
+        const optionsContainer = $('training-checkpoint-options');
+
+        if (optionsContainer) {
+          optionsContainer
+            .querySelectorAll('input')
+            .forEach(input => {
+              input.disabled = true;
+            });
+        }
+
+        // The server, not the browser, confirms completion.
+        if (result.checkpointCompleted === true) {
+          checkpointCompleted = true;
+        }
+
+        if (button) {
+          button.disabled = false;
+
+          button.textContent = checkpointCompleted
+            ? 'COMPLETE MODULE'
+            : 'NEXT QUESTION';
+        }
+
+      } else {
+
+        showCheckpointFeedback(
+          `Incorrect. ${result.explanation || 'Review the learning material and try again.'}`,
           'error'
         );
 
-        return;
+        if (button) {
+          button.disabled = false;
+          button.textContent = 'TRY AGAIN';
+        }
       }
-
-      state.correctCheckpointIds.add(String(questionId));
-
-      showMessage(
-        response.explanation ||
-        response.feedback ||
-        'Correct answer.',
-        'success'
-      );
-
-      if (
-        state.checkpointIndex <
-        state.checkpoints.length - 1
-      ) {
-        state.checkpointIndex++;
-
-        setTimeout(() => {
-          renderCheckpoint();
-        }, 600);
-
-        return;
-      }
-
-      // All displayed questions have been answered.
-      // This is NOT sufficient to complete the module.
-      // The backend must confirm checkpoint completion.
-
-      setButton(
-        button,
-        'VERIFY COMPLETION',
-        false
-      );
-
-      button.onclick = verifyModuleCompletion;
-
-      showMessage(
-        'All checkpoint answers have been submitted. Verify your completion with the server.',
-        'info'
-      );
-
-      await verifyModuleCompletion();
 
     } catch (error) {
-      console.error(
-        '[Training] Checkpoint submission failed:',
-        error
-      );
 
-      setButton(button, 'RETRY SUBMISSION', false);
+      showCheckpointFeedback(error.message, 'error');
 
-      showMessage(
-        error.message ||
-        'Unable to submit your answer. Please try again.',
-        'error'
-      );
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'RETRY ANSWER';
+      }
 
     } finally {
-      state.submittingCheckpoint = false;
+      submittingCheckpoint = false;
     }
   }
 
   // ==========================================================
-  // SERVER COMPLETION VERIFICATION
+  // VERIFY CHECKPOINT COMPLETION
   // ==========================================================
 
-  async function verifyModuleCompletion() {
-    if (state.verifyingCompletion) return;
-
-    state.verifyingCompletion = true;
-
-    const button = getElement(
-      '#training-checkpoint-continue'
-    );
-
-    setButton(
-      button,
-      'VERIFYING WITH SERVER...',
-      true
-    );
+  async function verifyCheckpointCompletion() {
 
     try {
-      const record = await getCurrentModuleProgress();
 
-      if (!record) {
-        throw new Error(
-          'The server has not returned progress for this module.'
-        );
+      if (typeof API.getProgress !== 'function') {
+        throw new Error('Progress verification is unavailable.');
       }
 
-      state.videoCompleted = normaliseBoolean(
-        record.video_completed ??
-        record.videoCompleted
-      );
+      const progress = await API.getProgress();
 
-      state.checkpointCompleted = normaliseBoolean(
-        record.checkpoint_completed ??
-        record.checkpointCompleted
+      const records = Array.isArray(progress.modules)
+        ? progress.modules
+        : [];
+
+      const record = records.find(
+        item => item.module_id === currentModule.id
       );
 
       if (
-        state.videoCompleted &&
-        state.checkpointCompleted
+        record &&
+        record.video_completed === true &&
+        record.checkpoint_completed === true
       ) {
-        finishModule();
-        return;
-      }
+        checkpointCompleted = true;
+        checkpointAwaitingNext = true;
 
-      setButton(
-        button,
-        'VERIFY COMPLETION',
-        false
-      );
+        const button = $('training-checkpoint-continue');
 
-      if (!state.videoCompleted) {
-        showMessage(
-          'The server has not confirmed video completion. Please retry the video completion step.',
-          'warning'
+        if (button) {
+          button.disabled = false;
+          button.textContent = 'COMPLETE MODULE';
+        }
+
+        showCheckpointFeedback(
+          'Both checkpoint questions have been recorded successfully.',
+          'success'
         );
+
       } else {
-        showMessage(
-          'Your answers were received, but the server has not yet confirmed checkpoint completion. Please try verification again.',
+
+        showCheckpointFeedback(
+          'The server has not yet confirmed both checkpoint answers. Please retry.',
           'warning'
         );
+
+        const button = $('training-checkpoint-continue');
+
+        if (button) {
+          button.disabled = false;
+          button.textContent = 'RETRY VERIFICATION';
+        }
       }
 
     } catch (error) {
-      console.error(
-        '[Training] Completion verification failed:',
-        error
-      );
 
-      setButton(
-        button,
-        'RETRY VERIFICATION',
-        false
-      );
-
-      showMessage(
-        error.message ||
-        'Unable to verify module completion. Please retry.',
+      showCheckpointFeedback(
+        `Unable to verify completion: ${error.message}`,
         'error'
       );
 
-    } finally {
-      state.verifyingCompletion = false;
+      const button = $('training-checkpoint-continue');
+
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'RETRY VERIFICATION';
+      }
     }
   }
 
   // ==========================================================
-  // MODULE COMPLETION
+  // FINISH MODULE
   // ==========================================================
 
   function finishModule() {
-    if (
-      !state.videoCompleted ||
-      !state.checkpointCompleted
-    ) {
-      showMessage(
-        'The module cannot be completed until the server confirms both video and checkpoint completion.',
-        'error'
-      );
 
+    if (!currentModule || !checkpointCompleted) {
+      showStatus(
+        'The server has not confirmed completion of both checkpoint questions.',
+        'warning'
+      );
       return;
     }
 
-    const module = state.currentModule;
+    if (moduleComplete) return;
 
-    if (!module) return;
+    moduleComplete = true;
 
-    state.moduleComplete = true;
+    hideElement('training-checkpoint');
+    setVideoVisible(false);
 
-    state.completedModules.add(module.id);
+    completedModules.add(currentModule.id);
 
-    updateProgressDisplay();
-
-    const container = getCheckpointContainer();
-
-    if (container) {
-      container.replaceChildren();
-
-      container.style.display = 'block';
-      container.hidden = false;
-
-      const heading = document.createElement('h3');
-      heading.textContent = 'MODULE COMPLETED';
-
-      const message = document.createElement('p');
-      message.textContent =
-        `${module.title} has been successfully completed and confirmed by the server.`;
-
-      const nextButton = document.createElement('button');
-      nextButton.type = 'button';
-      nextButton.textContent =
-        state.completedModules.size === MODULES.length
-          ? 'CONTINUE TO MISSIONS'
-          : 'NEXT MODULE';
-
-      nextButton.addEventListener(
-        'click',
-        nextModule
-      );
-
-      container.appendChild(heading);
-      container.appendChild(message);
-      container.appendChild(nextButton);
+    /*
+     * XP is awarded only after the server confirms module completion.
+     * It remains separate from assessment scores.
+     */
+    if (
+      !awardedModules.has(currentModule.id) &&
+      window.App &&
+      typeof window.App.addGameXP === 'function'
+    ) {
+      window.App.addGameXP(100);
+      awardedModules.add(currentModule.id);
     }
 
-    const videoContainer = getVideoContainer();
+    updateModuleProgress();
 
-    if (videoContainer) {
-      videoContainer.style.display = 'none';
-    }
-
-    const button = getTrainingButton();
+    // IMPORTANT: Show the original module progression button.
+    const button = $('training-complete-button');
 
     if (button) {
-      button.style.display = 'none';
+      button.hidden = false;
+      button.classList.remove('hidden');
+      button.disabled = false;
+      button.style.display = '';
+
+      button.textContent =
+        currentModuleIndex === MODULES.length - 1
+          ? 'CONTINUE TO MISSIONS'
+          : 'NEXT TRAINING MODULE';
     }
 
-    showMessage(
-      `${module.title} completed successfully.`,
+    setModuleButtonVisible(true);
+
+    showStatus(
+      `${currentModule.title} completed. Both checkpoint questions were answered correctly.`,
       'success'
     );
   }
 
   // ==========================================================
-  // MODULE NAVIGATION
+  // OPEN MODULE
   // ==========================================================
 
   async function openModule(index) {
+
     if (
+      openingModule ||
+      !Number.isInteger(index) ||
       index < 0 ||
       index >= MODULES.length
     ) {
       return;
     }
 
-    state.currentModuleIndex = index;
-    state.currentModule = MODULES[index];
+    openingModule = true;
 
-    state.videoEnded = false;
-    state.videoCompleted = false;
-    state.checkpointCompleted = false;
-    state.moduleComplete = false;
+    currentModuleIndex = index;
+    currentModule = MODULES[index];
 
-    state.checkpoints = [];
-    state.checkpointIndex = 0;
-    state.correctCheckpointIds.clear();
+    videoEnded = false;
+    videoCompleted = false;
+    completionRequestSent = false;
 
-    clearMessage();
+    checkpointCompleted = false;
+    checkpointAwaitingNext = false;
 
-    updateModuleHeading();
+    moduleComplete = false;
+    checkpoints = [];
+    currentCheckpointIndex = 0;
+    submittingCheckpoint = false;
 
-    const checkpointContainer = getCheckpointContainer();
+    hideElement('training-checkpoint');
+    setVideoVisible(true);
+    setModuleButtonVisible(true);
 
-    if (checkpointContainer) {
-      checkpointContainer.replaceChildren();
-      checkpointContainer.style.display = 'none';
-      checkpointContainer.hidden = true;
-    }
-
-    const button = getTrainingButton();
+    const button = $('training-complete-button');
 
     if (button) {
-      button.style.display = '';
-      setButton(button, 'LOADING MODULE...', true);
+      button.disabled = true;
+      button.textContent = 'WATCH VIDEO TO CONTINUE';
     }
+
+    setText(
+      'training-module-number',
+      `MODULE ${index + 1} / ${MODULES.length}`
+    );
+
+    setText('training-module-title', currentModule.title);
+    setText('training-module-description', currentModule.description);
+    setText('training-transcript', currentModule.learningPoints);
+
+    updateModuleProgress();
+    clearCheckpointFeedback();
 
     try {
-      const record = await getCurrentModuleProgress();
 
-      if (record) {
-        state.videoCompleted = normaliseBoolean(
-          record.video_completed ??
-          record.videoCompleted
-        );
+      showStatus(
+        `Loading module ${index + 1} of ${MODULES.length}...`,
+        'info'
+      );
 
-        state.checkpointCompleted = normaliseBoolean(
-          record.checkpoint_completed ??
-          record.checkpointCompleted
-        );
+      await createPlayer(currentModule);
+
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'WATCH VIDEO TO CONTINUE';
       }
 
-      if (
-        state.videoCompleted &&
-        state.checkpointCompleted
-      ) {
-        finishModule();
-        return;
-      }
-
-      if (state.videoCompleted) {
-        await loadCheckpoints();
-        return;
-      }
-
-      setButton(button, 'LOADING VIDEO...', true);
-
-      await createPlayer();
+      showStatus(
+        'Watch the complete training video. The checkpoint questions unlock when playback finishes.',
+        'info'
+      );
 
     } catch (error) {
-      console.error(
-        '[Training] Unable to open module:',
-        error
-      );
 
-      setButton(button, 'RETRY MODULE', false);
+      showStatus(error.message, 'error');
 
-      showMessage(
-        error.message ||
-        'Unable to load this training module.',
-        'error'
-      );
+      if (button) {
+        button.disabled = true;
+        button.textContent = 'VIDEO UNAVAILABLE';
+      }
+
+    } finally {
+      openingModule = false;
     }
   }
+
+  // ==========================================================
+  // NEXT MODULE
+  // ==========================================================
 
   async function nextModule() {
-    const nextIndex = MODULES.findIndex(
-      (module, index) => {
-        return (
-          index > state.currentModuleIndex &&
-          !state.completedModules.has(module.id)
-        );
-      }
-    );
 
-    if (nextIndex !== -1) {
-      await openModule(nextIndex);
-      return;
-    }
-
-    const remaining = MODULES.find(
-      module => !state.completedModules.has(module.id)
-    );
-
-    if (remaining) {
-      const remainingIndex = MODULES.indexOf(remaining);
-      await openModule(remainingIndex);
-      return;
-    }
-
-    const app = getApp();
-
-    if (
-      app &&
-      typeof app.continueToMissions === 'function'
-    ) {
-      app.continueToMissions();
-    } else {
-      showMessage(
-        'All training modules are complete. The application could not open the missions screen.',
-        'error'
-      );
-    }
-  }
-
-  // ==========================================================
-  // TRAINING BUTTON
-  // ==========================================================
-
-  async function handleTrainingButton() {
-    if (state.moduleComplete) {
-      await nextModule();
-      return;
-    }
-
-    if (state.videoEnded && !state.videoCompleted) {
-      await handleVideoEnded();
-      return;
-    }
-
-    if (state.videoCompleted) {
-      await loadCheckpoints();
-      return;
-    }
-
-    if (!state.player || !state.playerReady) {
-      showMessage(
-        'The video is still loading. Please wait.',
+    if (!moduleComplete || !checkpointCompleted) {
+      showStatus(
+        'Complete the video and both checkpoint questions before proceeding.',
         'warning'
       );
-
       return;
     }
 
-    try {
-      const playerState = state.player.getPlayerState();
+    if (currentModuleIndex < MODULES.length - 1) {
+      await openModule(currentModuleIndex + 1);
+      return;
+    }
 
-      if (
-        playerState === window.YT.PlayerState.PLAYING
-      ) {
-        state.player.pauseVideo();
-
-        setButton(
-          getTrainingButton(),
-          'RESUME VIDEO',
-          false
-        );
-      } else {
-        state.player.playVideo();
-
-        setButton(
-          getTrainingButton(),
-          'VIDEO PLAYING...',
-          false
-        );
-
-        clearMessage();
-      }
-
-    } catch (error) {
-      console.error(
-        '[Training] Video control failed:',
-        error
-      );
-
-      showMessage(
-        'Unable to control the video. Please reload the training module.',
+    if (
+      window.App &&
+      typeof window.App.continueToMissions === 'function'
+    ) {
+      await window.App.continueToMissions();
+    } else {
+      showStatus(
+        'The mission progression function is unavailable.',
         'error'
       );
     }
@@ -1335,15 +1039,59 @@ const Training = (() => {
   // ==========================================================
 
   function bindEvents() {
-    const button = getTrainingButton();
 
-    if (button && !button.dataset.trainingBound) {
-      button.addEventListener(
+    const videoButton = $('training-complete-button');
+
+    if (
+      videoButton &&
+      videoButton.dataset.trainingBound !== 'true'
+    ) {
+
+      videoButton.addEventListener('click', async () => {
+
+        if (moduleComplete) {
+          await nextModule();
+          return;
+        }
+
+        if (videoCompleted && checkpoints.length === 0) {
+          const loaded = await loadCheckpoints();
+
+          if (!loaded) {
+            videoButton.disabled = false;
+            videoButton.textContent = 'RETRY CHECKPOINT LOADING';
+          }
+
+          return;
+        }
+
+        if (videoEnded && !videoCompleted) {
+          await handleVideoEnded();
+          return;
+        }
+
+        showStatus(
+          'You must watch the complete video before continuing.',
+          'warning'
+        );
+      });
+
+      videoButton.dataset.trainingBound = 'true';
+    }
+
+    const checkpointButton = $('training-checkpoint-continue');
+
+    if (
+      checkpointButton &&
+      checkpointButton.dataset.trainingBound !== 'true'
+    ) {
+
+      checkpointButton.addEventListener(
         'click',
-        handleTrainingButton
+        submitCheckpoint
       );
 
-      button.dataset.trainingBound = 'true';
+      checkpointButton.dataset.trainingBound = 'true';
     }
   }
 
@@ -1352,54 +1100,8 @@ const Training = (() => {
   // ==========================================================
 
   async function initialise() {
-    if (state.initialising) return;
-
-    state.initialising = true;
-
     bindEvents();
-
-    try {
-      await restoreProgress();
-
-      const firstIncompleteIndex = MODULES.findIndex(
-        module => !state.completedModules.has(module.id)
-      );
-
-      if (firstIncompleteIndex === -1) {
-        const app = getApp();
-
-        if (
-          app &&
-          typeof app.continueToMissions === 'function'
-        ) {
-          app.continueToMissions();
-        }
-
-        state.initialised = true;
-        return;
-      }
-
-      state.initialised = true;
-
-      await openModule(firstIncompleteIndex);
-
-    } catch (error) {
-      console.error(
-        '[Training] Initialisation failed:',
-        error
-      );
-
-      state.initialised = false;
-
-      showMessage(
-        error.message ||
-        'Unable to restore training progress. Please refresh and try again.',
-        'error'
-      );
-
-    } finally {
-      state.initialising = false;
-    }
+    await openModule(0);
   }
 
   // ==========================================================
@@ -1408,24 +1110,19 @@ const Training = (() => {
 
   return {
     initialise,
+    bindEvents,
     openModule,
     nextModule,
-    restoreProgress,
 
-    getState() {
-      return {
-        currentModuleIndex: state.currentModuleIndex,
-        currentModule: state.currentModule,
-        videoCompleted: state.videoCompleted,
-        checkpointCompleted: state.checkpointCompleted,
-        moduleComplete: state.moduleComplete,
-        completedModules: Array.from(
-          state.completedModules
-        )
-      };
+    getModules() {
+      return MODULES.map(module => ({
+        id: module.id,
+        title: module.title
+      }));
     }
   };
 
 })();
 
+// Make the training controller available to app.js.
 window.Training = Training;
