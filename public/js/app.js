@@ -516,15 +516,8 @@ const App = (() => {
 
     const firstNameElement = $('participant-first-name');
     const lastNameElement = $('participant-last-name');
-    const displayNameElement = $('participant-display-name');
-    const leaderboardElement = $('leaderboard-public');
 
-    if (
-      !firstNameElement ||
-      !lastNameElement ||
-      !displayNameElement ||
-      !leaderboardElement
-    ) {
+    if (!firstNameElement || !lastNameElement) {
       throw new Error(
         'The participant registration form is incomplete. Please check the registration fields.'
       );
@@ -532,7 +525,6 @@ const App = (() => {
 
     const firstName = firstNameElement.value.trim();
     const lastName = lastNameElement.value.trim();
-    const displayName = displayNameElement.value.trim();
 
     if (!firstName) {
       firstNameElement.focus();
@@ -546,31 +538,19 @@ const App = (() => {
 
     if (firstName.length > 80) {
       firstNameElement.focus();
-      throw new Error(
-        'First name must not exceed 80 characters.'
-      );
+      throw new Error('First name must not exceed 80 characters.');
     }
 
     if (lastName.length > 80) {
       lastNameElement.focus();
-      throw new Error(
-        'Last name must not exceed 80 characters.'
-      );
-    }
-
-    if (displayName.length > 80) {
-      displayNameElement.focus();
-      throw new Error(
-        'Display name must not exceed 80 characters.'
-      );
+      throw new Error('Last name must not exceed 80 characters.');
     }
 
     return {
       firstName,
       lastName,
-      displayName:
-        displayName || `${firstName} ${lastName}`,
-      leaderboardPublic: leaderboardElement.checked
+      displayName:`${firstName} ${lastName}`,
+      leaderboardPublic:false
     };
   }
 
