@@ -1148,18 +1148,18 @@ const App = (() => {
 
     if (
       window.Results &&
-      typeof window.Results.render === 'function'
+      typeof window.Results.initialise === 'function'
     ) {
 
       try {
 
-        await window.Results.render(result);
+        await window.Results.initialise();
 
       } catch (error) {
 
         showMessage(
           error.message ||
-          'Unable to display the results.'
+          'Unable to retrieve the recorded results.'
         );
 
       }
@@ -1167,8 +1167,8 @@ const App = (() => {
     } else {
 
       showMessage(
-        'Your final assessment has been recorded. The results display is not available yet.',
-        'warning'
+        'Your final assessment has been recorded, but the results controller is unavailable.',
+        'error'
       );
 
     }
