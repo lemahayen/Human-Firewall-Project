@@ -30,10 +30,7 @@
       <div class="session-info">
         <div class="eyebrow">PARTICIPANT</div>
         <strong id="participant-code">NOT REGISTERED</strong>
-        <button type="button" class="btn secondary" id="logout-button">
-          END SESSION
-        </button>
-      </div>
+        </div>
     </header>
 
     <div class="progress-track" aria-label="Overall mission progress">
@@ -231,10 +228,6 @@
               <strong>06</strong>
             </div>
 
-            <div class="stat-box">
-              <div class="muted">GAME XP</div>
-              <strong id="game-xp">0</strong>
-            </div>
           </div>
 
           <div class="card">
@@ -400,113 +393,25 @@
       <!-- RESULTS -->
 
       <section id="screen-results" class="screen">
-        <div class="panel">
+        <div class="panel text-center">
           <div class="eyebrow">MISSION COMPLETE // RESULTS REPORT</div>
-
-          <h2>Cyber defence results</h2>
-
-          <p>
-            Your assessment results and knowledge development are summarised below.
-          </p>
-
-          <div class="stats-grid">
-            <div class="stat-box">
-              <div class="muted">PRE-TRAINING</div>
-              <strong id="result-pre-score">--</strong>
-            </div>
-
-            <div class="stat-box">
-              <div class="muted">POST-TRAINING</div>
-              <strong id="result-post-score">--</strong>
-            </div>
-
-            <div class="stat-box">
-              <div class="muted">FINAL SCORE</div>
-              <strong id="result-final-score">--</strong>
-            </div>
-
-            <div class="stat-box">
-              <div class="muted">GAME XP</div>
-              <strong id="result-game-xp">0</strong>
-            </div>
-          </div>
+          <h2>Your final assessment score</h2>
+          <p>Thank you for completing the Human Firewall cybersecurity awareness programme.</p>
 
           <div class="card">
-            <h3>Knowledge improvement</h3>
-            <p id="result-improvement">Awaiting results.</p>
-          </div>
-
-          <div class="card">
-            <div class="eyebrow">FINAL RANK</div>
-            <h2 class="rank-title" id="result-rank">Awaiting assessment</h2>
-            <p id="result-description"></p>
-          </div>
-
-          <div class="safety-note">
-            Game XP and badges are gameplay measures. They are kept separate
-            from assessment scores and are not used to calculate your final rank.
-          </div>
-
-          <div class="card">
-            <div class="eyebrow">KNOWLEDGE BY TOPIC</div>
-            <h3>Topic performance</h3>
-            <div id="result-topic-breakdown">Topic results will appear here.</div>
-          </div>
-
-          <div class="card">
-            <div class="eyebrow">LEADERBOARD</div>
-            <h3>Cyber defence rankings</h3>
-
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Rank</th>
-                    <th>Participant</th>
-                    <th>Score</th>
-                    <th>Title</th>
-                    <th>Time</th>
-                  </tr>
-                </thead>
-
-                <tbody id="leaderboard-body">
-                  <tr>
-                    <td colspan="5">Leaderboard loading...</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <div class="eyebrow">FINAL SCORE</div>
+            <h2 class="rank-title" id="result-final-score">--</h2>
           </div>
 
           <div class="card" id="participant-feedback-survey">
             <div class="eyebrow">HELP US EVALUATE CYT-AL3</div>
             <h3>Share your experience</h3>
-            <p>
-              Thank you for completing the Human Firewall programme.
-              Please complete the short participant feedback questionnaire
-              to help evaluate the platform's usability, training content
-              and learning experience.
-            </p>
-            <p class="muted">
-              The survey opens in a new tab. You will need to sign in to a
-              Google account, and Google Forms will allow one response per
-              account.
-            </p>
-            <a
-              class="btn primary"
-              href="https://docs.google.com/forms/d/e/1FAIpQLSeydrRwKihWAdeceO2iaAsj1846u-rHToEyqPY97LdWGM6AGg/viewform"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              COMPLETE FEEDBACK SURVEY &gt;
-            </a>
+            <p>Please complete the participant feedback questionnaire to help evaluate the platform's usability, training content and learning experience.</p>
+            <p class="muted">The survey opens in a new tab. Google sign-in is required, with one response allowed per Google account.</p>
+            <a class="btn primary" id="feedback-survey-button" href="https://docs.google.com/forms/d/e/1FAIpQLSeydrRwKihWAdeceO2iaAsj1846u-rHToEyqPY97LdWGM6AGg/viewform" target="_blank" rel="noopener noreferrer">COMPLETE FEEDBACK SURVEY &gt;</a>
           </div>
 
           <p id="results-message" class="feedback hidden" role="status"></p>
-
-          <button type="button" class="btn danger" id="logout-button-results">
-            END SESSION
-          </button>
         </div>
       </section>
 
@@ -530,27 +435,34 @@
 
   <script>
     document.addEventListener('DOMContentLoaded', () => {
+      if (typeof Assessments !== 'undefined') Assessments.bindEvents();
+      if (typeof Training !== 'undefined') Training.bindEvents();
 
-      if (typeof Assessments !== 'undefined') {
-        Assessments.bindEvents();
-      }
+      const surveyButton = document.getElementById('feedback-survey-button');
+      if (!surveyButton) return;
 
-      if (typeof Training !== 'undefined') {
-        Training.bindEvents();
-      }
+      surveyButton.addEventListener('click', async (event) => {
+        event.preventDefault();
+        if (surveyButton.dataset.submitting === 'true') return;
+        surveyButton.dataset.submitting = 'true';
+        surveyButton.setAttribute('aria-disabled', 'true');
 
-      const resultsLogout =
-        document.getElementById('logout-button-results');
-
-      const mainLogout =
-        document.getElementById('logout-button');
-
-      if (resultsLogout && mainLogout) {
-        resultsLogout.addEventListener('click', () => {
-          mainLogout.click();
-        });
-      }
-
+        const surveyWindow = window.open('about:blank', '_blank');
+        try {
+          await API.endSession();
+          API.clearSession();
+          if (surveyWindow && !surveyWindow.closed) {
+            surveyWindow.location.replace(surveyButton.href);
+          } else {
+            window.location.assign(surveyButton.href);
+          }
+        } catch (error) {
+          if (surveyWindow && !surveyWindow.closed) surveyWindow.close();
+          surveyButton.dataset.submitting = 'false';
+          surveyButton.removeAttribute('aria-disabled');
+          window.alert(error.message || 'Unable to close your session. Please try again.');
+        }
+      });
     });
   </script>
 
