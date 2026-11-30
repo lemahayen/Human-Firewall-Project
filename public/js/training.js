@@ -86,6 +86,8 @@ const Training = (() => {
     videoEnded: false,
     videoCompleted: false,
     completionRequestSent: false,
+    videoWatchInterval: null,
+    videoWatchRequest: null,
 
     checkpoints: [],
     currentCheckpointIndex: 0,
@@ -633,8 +635,63 @@ const Training = (() => {
   // VIDEO PLAYER
   // ==========================================================
 
+  function stopVideoWatchTimer() {
+    if (state.videoWatchInterval) {
+      window.clearInterval(state.videoWatchInterval);
+      state.videoWatchInterval = null;
+    }
+  }
+
+  async function sendVideoWatchHeartbeat(forcePlaying = null) {
+    if (!state.currentModule || !state.playerReady || !state.player) return null;
+    if (state.videoWatchRequest) await state.videoWatchRequest;
+
+    let currentTime;
+    let duration;
+    let isPlaying;
+
+    try {
+      currentTime = Number(state.player.getCurrentTime());
+      duration = Number(state.player.getDuration());
+      isPlaying = forcePlaying === null
+        ? state.player.getPlayerState() === window.YT.PlayerState.PLAYING && !document.hidden
+        : forcePlaying;
+    } catch {
+      return null;
+    }
+
+    if (!Number.isFinite(currentTime) || !Number.isFinite(duration) || duration < 30) return null;
+
+    const moduleId = state.currentModule.id;
+    state.videoWatchRequest = API.recordVideoWatch(moduleId, {
+      action:'heartbeat',
+      currentTime,
+      duration,
+      isPlaying
+    });
+
+    try {
+      return await state.videoWatchRequest;
+    } finally {
+      state.videoWatchRequest = null;
+    }
+  }
+
+  function startVideoWatchTimer() {
+    stopVideoWatchTimer();
+    sendVideoWatchHeartbeat().catch(error => {
+      console.warn('Unable to record video playback interval.', error);
+    });
+    state.videoWatchInterval = window.setInterval(() => {
+      sendVideoWatchHeartbeat().catch(error => {
+        console.warn('Unable to record video playback interval.', error);
+      });
+    }, 10000);
+  }
+
   function destroyPlayer() {
 
+    stopVideoWatchTimer();
     state.playerGeneration++;
 
     if (state.player) {
@@ -762,14 +819,23 @@ const Training = (() => {
 
               onStateChange: event => {
 
-                if (generation !== state.playerGeneration) {
+                if (generation !== state.playerGeneration) return;
+
+                if (event.data === window.YT.PlayerState.PLAYING) {
+                  startVideoWatchTimer();
                   return;
                 }
 
-                if (
-                  event.data ===
-                  window.YT.PlayerState.ENDED
-                ) {
+                if (event.data === window.YT.PlayerState.PAUSED) {
+                  stopVideoWatchTimer();
+                  sendVideoWatchHeartbeat(false).catch(error => {
+                    console.warn('Unable to record paused video position.', error);
+                  });
+                  return;
+                }
+
+                if (event.data === window.YT.PlayerState.ENDED) {
+                  stopVideoWatchTimer();
                   handleVideoEnded();
                 }
               },
@@ -842,6 +908,8 @@ const Training = (() => {
     );
 
     try {
+
+      await sendVideoWatchHeartbeat(true);
 
       await API.completeVideo(state.currentModule.id);
 
