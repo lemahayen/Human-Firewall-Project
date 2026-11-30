@@ -485,6 +485,7 @@ async function initDB() {
     ALTER TABLE hf_participants ADD COLUMN IF NOT EXISTS last_name VARCHAR(80);
     ALTER TABLE hf_participants ADD COLUMN IF NOT EXISTS display_name VARCHAR(80);
     ALTER TABLE hf_participants ADD COLUMN IF NOT EXISTS leaderboard_public BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE hf_participants ALTER COLUMN leaderboard_public SET DEFAULT FALSE;
 
     CREATE TABLE IF NOT EXISTS hf_sessions (
       session_id UUID PRIMARY KEY,
@@ -1742,20 +1743,6 @@ app.get('/api/v2/progress', requireSessionAccess, async (req, res, next) => {
   } catch (error) {
     next(error);
   }
-});
-
-// ============================================================
-// LEGACY ENDPOINTS (DISABLED)
-// ============================================================
-
-app.post('/api/login', (req, res) => {
-  res.status(410).json({ error:'Legacy registration is disabled. Use /api/v2/register.' });
-});
-app.post('/api/submit', (req, res) => {
-  res.status(410).json({ error:'Client-calculated score submission is disabled. Use the v2 assessment endpoints.' });
-});
-app.get('/api/reset-leaderboard', (req, res) => {
-  res.status(404).json({ error:'Not found.' });
 });
 
 // ============================================================
