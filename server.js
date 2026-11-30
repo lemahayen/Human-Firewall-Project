@@ -39,7 +39,7 @@ app.use(express.json({ limit: '30kb' }));
 app.use(express.static('public'));
 
 const SESSION_HOURS = 8;
-const CONSENT_VERSION = '1.1';
+const CONSENT_VERSION = '1.2';
 const PASS_MARK = 50;
 const validAssessmentTypes = new Set(['pre', 'post', 'final']);
 const moduleOrder = ['password_security', 'phishing', 'data_handling'];
