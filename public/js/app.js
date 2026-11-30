@@ -511,45 +511,8 @@ const App = (() => {
   // ==========================================================
 
   function getRegistrationDetails() {
-
-    const firstNameElement = $('participant-first-name');
-    const lastNameElement = $('participant-last-name');
-
-    if (!firstNameElement || !lastNameElement) {
-      throw new Error(
-        'The participant registration form is incomplete. Please check the registration fields.'
-      );
-    }
-
-    const firstName = firstNameElement.value.trim();
-    const lastName = lastNameElement.value.trim();
-
-    if (!firstName) {
-      firstNameElement.focus();
-      throw new Error('Please enter your first name.');
-    }
-
-    if (!lastName) {
-      lastNameElement.focus();
-      throw new Error('Please enter your last name.');
-    }
-
-    if (firstName.length > 80) {
-      firstNameElement.focus();
-      throw new Error('First name must not exceed 80 characters.');
-    }
-
-    if (lastName.length > 80) {
-      lastNameElement.focus();
-      throw new Error('Last name must not exceed 80 characters.');
-    }
-
-    return {
-      firstName,
-      lastName,
-      displayName:`${firstName} ${lastName}`,
-      leaderboardPublic:false
-    };
+    // Platform registration is pseudonymous. Do not collect names or email.
+    return { leaderboardPublic:false };
   }
 
   // ==========================================================
@@ -595,18 +558,8 @@ const App = (() => {
       setButtonLoading(button, true);
 
       const registration = await API.register({
-
-        consentAccepted: true,
-
-        firstName: participantDetails.firstName,
-
-        lastName: participantDetails.lastName,
-
-        displayName: participantDetails.displayName,
-
-        leaderboardPublic:
-          participantDetails.leaderboardPublic
-
+        consentAccepted:true,
+        leaderboardPublic:false
       });
 
       if (
@@ -623,11 +576,8 @@ const App = (() => {
         registration.participantCode;
 
       state.participant = {
-        firstName: participantDetails.firstName,
-        lastName: participantDetails.lastName,
-        displayName: participantDetails.displayName,
-        leaderboardPublic:
-          participantDetails.leaderboardPublic
+        participantCode:registration.participantCode,
+        leaderboardPublic:false
       };
 
       state.session = registration;
