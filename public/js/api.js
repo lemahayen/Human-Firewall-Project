@@ -243,6 +243,13 @@ const API = (() => {
       );
     },
 
+    recordVideoWatch(moduleId, payload) {
+      return post(
+        `${BASE_URL}/modules/${safeId(moduleId, 'Module ID')}/video-watch`,
+        payload
+      );
+    },
+
     completeVideo(moduleId) {
       return post(
         `${BASE_URL}/modules/${safeId(moduleId, 'Module ID')}/video-complete`,
