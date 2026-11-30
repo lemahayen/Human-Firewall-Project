@@ -1616,41 +1616,7 @@ app.get('/api/v2/progress', requireSessionAccess, async (req, res, next) => {
 });
 
 // ============================================================
-// LEADERBOARD
-// ============================================================
-
-app.get('/api/leaderboard', async (req, res, next) => {
-  try {
-    const result = await pool.query(
-      `SELECT
-         ROW_NUMBER() OVER (ORDER BY a.percentage DESC, a.time_seconds ASC, a.submitted_at ASC)::int AS rank,
-         CASE WHEN p.leaderboard_public = TRUE AND
-                   COALESCE(NULLIF(BTRIM(p.display_name), ''), NULLIF(BTRIM(CONCAT_WS(' ',p.first_name,p.last_name)),'')) IS NOT NULL
-              THEN COALESCE(NULLIF(BTRIM(p.display_name), ''), NULLIF(BTRIM(CONCAT_WS(' ',p.first_name,p.last_name)),''))
-              ELSE p.participant_code END AS username,
-         a.percentage AS final_score,
-         a.score AS correct_answers,
-         a.question_count AS total_questions,
-         a.rank_title,
-         a.time_seconds,
-         a.submitted_at AS created_at
-       FROM hf_assessment_attempts a
-       JOIN hf_sessions s ON s.session_id=a.session_id
-       JOIN hf_participants p ON p.participant_id=s.participant_id
-       WHERE a.assessment_type='final' AND a.status='completed'
-       ORDER BY a.percentage DESC, a.time_seconds ASC, a.submitted_at ASC
-       LIMIT 50`
-    );
-
-    res.set('Cache-Control', 'no-store');
-    res.json(result.rows);
-  } catch (error) {
-    next(error);
-  }
-});
-
-// ============================================================
-// DISABLED LEGACY ENDPOINTS
+// LEGACY ENDPOINTS (DISABLED)
 // ============================================================
 
 app.post('/api/login', (req, res) => {
