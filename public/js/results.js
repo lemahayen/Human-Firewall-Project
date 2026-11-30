@@ -1,7 +1,7 @@
 /*
  * HUMAN FIREWALL - CyT-AL3
  * Participant results controller.
- * The overall leaderboard is displayed separately in leaderboard.html.
+ * Individual participant results only; no public leaderboard is provided.
  */
 'use strict';
 
