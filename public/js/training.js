@@ -822,7 +822,10 @@ const Training = (() => {
                 if (generation !== state.playerGeneration) return;
 
                 if (event.data === window.YT.PlayerState.PLAYING) {
+                  state.videoEnded = false;
                   startVideoWatchTimer();
+                  const retryButton = $('training-video-retry');
+                  if (retryButton) hideElement(retryButton);
                   return;
                 }
 
@@ -970,17 +973,26 @@ const Training = (() => {
       retryButton.id = 'training-video-retry';
       retryButton.className = 'btn secondary';
       retryButton.textContent = 'RETRY VIDEO COMPLETION';
-      retryButton.addEventListener('click', async () => {
+      retryButton.textContent = 'REPLAY VIDEO TO RECORD MORE WATCH TIME';
+      retryButton.addEventListener('click', () => {
         if (!state.videoEnded || !state.currentModule ||
-            state.completionRequestSent) return;
-
-        retryButton.disabled = true;
-        state.completionRequestSent = false;
+            !state.playerReady || !state.player) return;
 
         try {
-          await handleVideoEnded();
-        } finally {
-          retryButton.disabled = false;
+          state.completionRequestSent = false;
+          state.videoEnded = false;
+          state.player.seekTo(0, true);
+          state.player.playVideo();
+          hideElement(retryButton);
+          showFeedback(
+            'Replay the video. Additional playback time will be recorded before completion is retried.',
+            'info'
+          );
+        } catch (error) {
+          showFeedback(
+            'Unable to restart the video. Please reload the training module.',
+            'error'
+          );
         }
       });
       videoContainer.insertAdjacentElement('afterend', retryButton);
