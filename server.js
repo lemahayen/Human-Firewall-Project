@@ -561,6 +561,16 @@ async function initDB() {
       ADD COLUMN IF NOT EXISTS checkpoint_question_order JSONB;
     ALTER TABLE hf_module_progress
       ADD COLUMN IF NOT EXISTS checkpoint_option_order JSONB;
+    ALTER TABLE hf_module_progress
+      ADD COLUMN IF NOT EXISTS video_watch_seconds INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE hf_module_progress
+      ADD COLUMN IF NOT EXISTS video_duration_seconds INTEGER;
+    ALTER TABLE hf_module_progress
+      ADD COLUMN IF NOT EXISTS video_last_position_seconds NUMERIC(10,2) NOT NULL DEFAULT 0;
+    ALTER TABLE hf_module_progress
+      ADD COLUMN IF NOT EXISTS video_last_heartbeat_at TIMESTAMPTZ;
+    ALTER TABLE hf_module_progress
+      ADD COLUMN IF NOT EXISTS video_watch_started_at TIMESTAMPTZ;
 
     CREATE TABLE IF NOT EXISTS hf_checkpoint_responses (
       checkpoint_response_id BIGSERIAL PRIMARY KEY,
@@ -1215,27 +1225,151 @@ app.post('/api/v2/modules/:moduleId/checkpoints/:questionId/answer', requireSess
 });
 
 // ============================================================
+// TRAINING VIDEO WATCH TELEMETRY
+// Estimates playback time from server-timed heartbeats and
+// plausible player-position movement. This is an audit measure,
+// not proof of attention or human presence.
+// ============================================================
+
+app.post('/api/v2/modules/:moduleId/video-watch', requireSession, async (req, res, next) => {
+  try {
+    const moduleId = req.params.moduleId;
+    if (!validModules.has(moduleId)) throw createHttpError(400, 'Unknown training module.');
+
+    const { action, currentTime, duration, isPlaying } = req.body || {};
+    if (action !== 'heartbeat') throw createHttpError(400, 'Invalid video tracking action.');
+    if (typeof isPlaying !== 'boolean') throw createHttpError(400, 'Playback state is required.');
+
+    const position = Number(currentTime);
+    const videoDuration = Number(duration);
+    if (!Number.isFinite(position) || !Number.isFinite(videoDuration) ||
+        videoDuration < 30 || videoDuration > 86400 ||
+        position < 0 || position > videoDuration + 3) {
+      throw createHttpError(400, 'Invalid video position or duration.');
+    }
+
+    await requirePreAssessment(req.session.session_id);
+    await requirePreviousModule(req.session.session_id, moduleId);
+
+    const result = await withTransaction(async client => {
+      const existing = await client.query(
+        `SELECT video_watch_seconds, video_duration_seconds,
+                video_last_position_seconds, video_last_heartbeat_at
+         FROM hf_module_progress
+         WHERE session_id=$1 AND module_id=$2
+         FOR UPDATE`,
+        [req.session.session_id, moduleId]
+      );
+
+      if (existing.rowCount === 0) {
+        await client.query(
+          `INSERT INTO hf_module_progress
+             (session_id,module_id,video_duration_seconds,video_last_position_seconds,
+              video_last_heartbeat_at,video_watch_started_at)
+           VALUES ($1,$2,$3,$4,NOW(),NOW())`,
+          [req.session.session_id, moduleId, Math.round(videoDuration), position]
+        );
+        return { watchSeconds:0, durationSeconds:Math.round(videoDuration) };
+      }
+
+      const row = existing.rows[0];
+      const storedDuration = Number(row.video_duration_seconds || videoDuration);
+      if (Math.abs(storedDuration - videoDuration) > Math.max(5, storedDuration * 0.05)) {
+        throw createHttpError(400, 'The reported video duration changed unexpectedly.');
+      }
+
+      const previousPosition = Number(row.video_last_position_seconds || 0);
+      const elapsed = row.video_last_heartbeat_at
+        ? Math.max(0, (Date.now() - new Date(row.video_last_heartbeat_at).getTime()) / 1000)
+        : 0;
+      const positionDelta = position - previousPosition;
+
+      // Only short server-timed intervals with plausible forward playback count.
+      const plausiblePlayback = isPlaying &&
+        elapsed > 0 && elapsed <= 20 &&
+        positionDelta >= 0 && positionDelta <= (elapsed * 2.25) + 3;
+      const creditedSeconds = plausiblePlayback
+        ? Math.min(15, Math.floor(Math.min(elapsed, positionDelta)))
+        : 0;
+
+      const updated = await client.query(
+        `UPDATE hf_module_progress
+         SET video_watch_seconds=LEAST($3, video_watch_seconds + $4),
+             video_duration_seconds=$3,
+             video_last_position_seconds=$5,
+             video_last_heartbeat_at=NOW(),
+             video_watch_started_at=COALESCE(video_watch_started_at,NOW()),
+             updated_at=NOW()
+         WHERE session_id=$1 AND module_id=$2
+         RETURNING video_watch_seconds, video_duration_seconds`,
+        [req.session.session_id, moduleId, Math.round(storedDuration), creditedSeconds, position]
+      );
+
+      return {
+        watchSeconds:updated.rows[0].video_watch_seconds,
+        durationSeconds:updated.rows[0].video_duration_seconds
+      };
+    });
+
+    res.set('Cache-Control', 'no-store');
+    res.json({ moduleId, ...result });
+  } catch (error) {
+    if (error.statusCode) return res.status(error.statusCode).json({ error:error.message });
+    next(error);
+  }
+});
+
+// ============================================================
 // TRAINING VIDEO COMPLETION
-// This records a client-reported event; it cannot independently
-// prove that the participant watched the entire video.
+// Completion requires recorded playback time and a position
+// near the end. Client telemetry cannot prove attention or
+// prevent a modified browser from fabricating events.
 // ============================================================
 
 app.post('/api/v2/modules/:moduleId/video-complete', requireSession, async (req, res, next) => {
   try {
     const moduleId = req.params.moduleId;
-    if (!validModules.has(moduleId)) return res.status(400).json({ error:'Unknown training module.' });
+    if (!validModules.has(moduleId)) throw createHttpError(400, 'Unknown training module.');
     await requirePreAssessment(req.session.session_id);
     await requirePreviousModule(req.session.session_id, moduleId);
 
-    await pool.query(
-      `INSERT INTO hf_module_progress (session_id,module_id,video_completed)
-       VALUES ($1,$2,TRUE)
-       ON CONFLICT (session_id,module_id) DO UPDATE SET
-       video_completed=TRUE, updated_at=NOW()`,
+    const result = await pool.query(
+      `SELECT video_watch_seconds, video_duration_seconds,
+              video_last_position_seconds
+       FROM hf_module_progress
+       WHERE session_id=$1 AND module_id=$2`,
       [req.session.session_id, moduleId]
     );
 
-    res.json({ moduleId, videoCompleted:true });
+    if (result.rowCount !== 1 || !result.rows[0].video_duration_seconds) {
+      throw createHttpError(403, 'Video playback has not been recorded. Please play the video before completing the module.');
+    }
+
+    const watched = Number(result.rows[0].video_watch_seconds || 0);
+    const duration = Number(result.rows[0].video_duration_seconds);
+    const lastPosition = Number(result.rows[0].video_last_position_seconds || 0);
+    const requiredWatchSeconds = Math.ceil(duration * 0.80);
+
+    if (watched < requiredWatchSeconds || lastPosition < duration * 0.95) {
+      throw createHttpError(403,
+        `Recorded viewing time is not yet sufficient. At least ${requiredWatchSeconds} seconds and playback near the end of the video are required.`);
+    }
+
+    await pool.query(
+      `UPDATE hf_module_progress
+       SET video_completed=TRUE, updated_at=NOW()
+       WHERE session_id=$1 AND module_id=$2`,
+      [req.session.session_id, moduleId]
+    );
+
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      moduleId,
+      videoCompleted:true,
+      watchSeconds:watched,
+      durationSeconds:duration,
+      requiredWatchSeconds
+    });
   } catch (error) {
     if (error.statusCode) return res.status(error.statusCode).json({ error:error.message });
     next(error);
@@ -1549,7 +1683,9 @@ app.get('/api/v2/progress', requireSessionAccess, async (req, res, next) => {
   try {
     const [modules, assessments, missions] = await Promise.all([
       pool.query(
-        `SELECT module_id, video_completed, checkpoint_completed
+        `SELECT module_id, video_completed, checkpoint_completed,
+                video_watch_seconds, video_duration_seconds,
+                video_last_position_seconds, video_watch_started_at
          FROM hf_module_progress
          WHERE session_id = $1
          ORDER BY module_id`,
