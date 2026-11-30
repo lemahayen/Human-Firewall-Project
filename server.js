@@ -717,18 +717,11 @@ app.post('/api/v2/register', async (req, res, next) => {
       return res.status(400).json({ error:'Participant consent is required before registration.' });
     }
 
-    const firstName = cleanOptionalName(req.body.firstName, 'First name');
-    const lastName = cleanOptionalName(req.body.lastName, 'Last name');
-    let displayName = cleanOptionalName(req.body.displayName, 'Display name');
-    if (!displayName && (firstName || lastName)) {
-      displayName = [firstName, lastName].filter(Boolean).join(' ').slice(0, 80);
-    }
-    const leaderboardPublic = req.body.leaderboardPublic === undefined
-      ? true
-      : req.body.leaderboardPublic;
-    if (typeof leaderboardPublic !== 'boolean') {
-      return res.status(400).json({ error:'leaderboardPublic must be true or false.' });
-    }
+    // New study registrations store no direct name or email identifiers.
+    const firstName = null;
+    const lastName = null;
+    const displayName = null;
+    const leaderboardPublic = false;
 
     const participantId = crypto.randomUUID();
     const sessionId = crypto.randomUUID();
@@ -753,7 +746,7 @@ app.post('/api/v2/register', async (req, res, next) => {
 
     res.status(201).json({
       participantCode, sessionId, sessionToken:rawToken,
-      displayName, leaderboardPublic,
+      displayName:null, leaderboardPublic:false,
       expiresInHours:SESSION_HOURS, consentVersion:CONSENT_VERSION
     });
   } catch (error) {
